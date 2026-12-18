@@ -82,6 +82,9 @@ temp-elo-data/
 *.swo
 *~
 flask-api/models/*.joblib
+flask-api/models/**/*.joblib
+flask-api/data/cache/
+flask-api/data/player_gw_facts.csv
 
 # Generated predictions
 flask-api/predictions.csv

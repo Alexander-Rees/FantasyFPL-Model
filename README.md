@@ -190,7 +190,27 @@ KEEP_CLUSTER=1 ./scripts/test-integration-kind.sh
 
 ### Branch protection
 
-See `docs/BRANCH_PROTECTION.md` for required GitHub checks.
+`main` is already protected by the GitHub repository ruleset **Protect main**. It requires `unit_backend`, `unit_flask`, `unit_frontend`, and `integration_kind`; PRs are required; force-push and deleting `main` are blocked. There is no separate `docs/BRANCH_PROTECTION.md`.
+
+### Season refresh (local / manual)
+
+Player identity is **`fpl_id`** (plus `season` on the row). Do not join production logic on player name.
+
+```bash
+# Hits live FPL — not used in PR CI. Needs DB_* env for ingest/score.
+make season-refresh
+```
+
+Sequence: bootstrap UPSERT → `fpl_id`-keyed GW history extract → train versioned model → write `predicted_points` by `fpl_id`.
+
+Apply migrations through V10 before running the refresh. The live extract downloads
+fresh histories each time. To reuse a local snapshot during development, run
+`python scripts/extract_gw_history.py --from-cache-only` from `flask-api`
+(the player list still comes from FPL).
+
+Scoring rolls back its prediction writes if the current-season IDs differ from
+the FPL roster or any player is missed. Earlier ingestion commits separately.
+Investigate extra rows and saved team references before removing stale players.
 
 ## CI/CD
 

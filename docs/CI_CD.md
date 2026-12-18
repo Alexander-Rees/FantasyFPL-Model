@@ -22,7 +22,8 @@ We use **GitHub Actions** for CI/CD with fail-closed gates on every PR.
 
 - Missing secrets do **not** skip integration. PR CI uses in-cluster Postgres.
 - Supabase credentials are for local/dev overlays and optional live/nightly jobs only.
-- See `docs/BRANCH_PROTECTION.md` to require the four gate jobs on `main`.
+- `main` is already protected by the GitHub ruleset **Protect main** (required checks: `unit_backend`, `unit_flask`, `unit_frontend`, `integration_kind`; PRs required; no force-push/delete). Do not add `docs/BRANCH_PROTECTION.md`.
+- Player identity is `fpl_id` (with a `season` column). Unit/PR CI must not call live FPL — use fixtures.
 
 ### 2. Security Scan (`.github/workflows/security.yml`)
 

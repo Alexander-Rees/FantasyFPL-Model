@@ -21,6 +21,8 @@ public class Player {
     private String position;
     private String team;
     private Long fplId; // FPL API player ID
+    private String season = "2026-27";
+    private String predictedPointsVersion;
 
     // Default values for numeric fields
     private double value = 0.0;
@@ -129,6 +131,22 @@ public class Player {
 
     public void setFplId(Long fplId) {
         this.fplId = fplId;
+    }
+
+    public String getSeason() {
+        return season;
+    }
+
+    public void setSeason(String season) {
+        this.season = season;
+    }
+
+    public String getPredictedPointsVersion() {
+        return predictedPointsVersion;
+    }
+
+    public void setPredictedPointsVersion(String predictedPointsVersion) {
+        this.predictedPointsVersion = predictedPointsVersion;
     }
 
     // Predicted Points

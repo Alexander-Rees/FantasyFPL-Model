@@ -43,6 +43,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
 from cache_utils import cache_result, get_redis_client
 from optimize_core import optimize_squad
+from fpl_season import model_paths
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -70,10 +71,12 @@ class Config:
     FPL_LIVE_URL = f'{FPL_BASE_URL}/event/{{}}/live/'
     FPL_PLAYER_HISTORY_URL = f'{FPL_BASE_URL}/element-summary/{{}}/'
     REQUEST_TIMEOUT = 15
-    MODEL_PATH = 'models/enhanced_random_forest_model.joblib'
-    TEAM_ENCODER_PATH = 'models/enhanced_team_encoder.joblib'
-    POSITION_ENCODER_PATH = 'models/enhanced_position_encoder.joblib'
-    FEATURE_COLUMNS_PATH = 'models/enhanced_feature_columns.json'
+    _MODEL_PATHS = model_paths()
+    MODEL_PATH = _MODEL_PATHS["model"]
+    TEAM_ENCODER_PATH = _MODEL_PATHS["team_encoder"]
+    POSITION_ENCODER_PATH = _MODEL_PATHS["position_encoder"]
+    FEATURE_COLUMNS_PATH = _MODEL_PATHS["feature_columns"]
+    MODEL_VERSION = _MODEL_PATHS["version"]
 
 app.config.from_object(Config)
 
@@ -153,6 +156,7 @@ def process_player_data(static_data):
         
         enhanced_player = {
             'id': player['id'],
+            'fpl_id': player['id'],
             'name': player['web_name'],
             'team': team_name,
             'position': position,
@@ -190,52 +194,14 @@ def process_player_data(static_data):
     return enhanced_players
 
 def create_ml_features(df):
-    """Create ML features for prediction"""
+    """Create ML features for prediction using the shared fpl_id-keyed module."""
+    from features import add_serve_features, encode_categoricals
+
     df_features = df.copy()
-    
-    # Encode categorical variables
-    df_features['team_encoded'] = team_encoder.transform(df_features['team'])
-    df_features['position_encoded'] = position_encoder.transform(df_features['position'])
-    
-    # Create additional features
-    df_features['value_per_point'] = pd.to_numeric(df_features['total_points'], errors='coerce') / (pd.to_numeric(df_features['value'], errors='coerce') + 0.1)
-    df_features['form_per_value'] = pd.to_numeric(df_features['form'], errors='coerce') / (pd.to_numeric(df_features['value'], errors='coerce') + 0.1)
-    df_features['points_per_minute'] = pd.to_numeric(df_features['total_points'], errors='coerce') / (pd.to_numeric(df_features['minutes'], errors='coerce') + 1)
-    df_features['goals_per_minute'] = pd.to_numeric(df_features['goals_scored'], errors='coerce') / (pd.to_numeric(df_features['minutes'], errors='coerce') + 1)
-    df_features['assists_per_minute'] = pd.to_numeric(df_features['assists'], errors='coerce') / (pd.to_numeric(df_features['minutes'], errors='coerce') + 1)
-    
-    # Position-specific features
-    df_features['is_gk'] = (df_features['position'] == 'GK').astype(int)
-    df_features['is_def'] = (df_features['position'] == 'DEF').astype(int)
-    df_features['is_mid'] = (df_features['position'] == 'MID').astype(int)
-    df_features['is_fwd'] = (df_features['position'] == 'FWD').astype(int)
-    
-    # Availability features
-    df_features['is_available'] = (df_features['status'] == 'a').astype(int)
-    df_features['is_injured'] = (df_features['status'] == 'i').astype(int)
-    df_features['is_suspended'] = (df_features['status'] == 's').astype(int)
-    
-    # Elo and team strength features (using defaults for real-time data)
-    df_features['elo_rating'] = 1500
-    df_features['elo_per_value'] = 1500 / (df_features['value'] + 0.1)
-    df_features['team_strength'] = 3
-    df_features['strength_per_value'] = 3 / (df_features['value'] + 0.1)
-    
-    # Additional features
-    df_features['clean_sheets_per_minute'] = df_features['clean_sheets'] / (df_features['minutes'] + 1)
-    df_features['xg_per_minute'] = df_features['expected_goals'] / (df_features['minutes'] + 1)
-    df_features['xa_per_minute'] = df_features['expected_assists'] / (df_features['minutes'] + 1)
-    df_features['xgi_per_minute'] = df_features['expected_goal_involvements'] / (df_features['minutes'] + 1)
-    df_features['ict_per_value'] = df_features['ict_index'] / (df_features['value'] + 0.1)
-    df_features['influence_per_minute'] = df_features['influence'] / (df_features['minutes'] + 1)
-    df_features['creativity_per_minute'] = df_features['creativity'] / (df_features['minutes'] + 1)
-    df_features['threat_per_minute'] = df_features['threat'] / (df_features['minutes'] + 1)
-    df_features['net_transfers'] = df_features['transfers_in'] - df_features['transfers_out']
-    df_features['transfer_ratio'] = df_features['transfers_in'] / (df_features['transfers_out'] + 1)
-    df_features['ownership_tier'] = 1
-    df_features['form_consistency'] = 1
-    
-    return df_features
+    if "fpl_id" not in df_features.columns and "id" in df_features.columns:
+        df_features["fpl_id"] = df_features["id"]
+    df_features = add_serve_features(df_features)
+    return encode_categoricals(df_features, team_encoder, position_encoder, fit=False)
 
 def token_required(f):
     """Decorator to require JWT token for protected routes"""
