@@ -1,5 +1,6 @@
 package com.example.demo.controller;
 
+import org.springframework.context.annotation.Profile;
 import com.example.demo.dto.PlayerDTO;
 import com.example.demo.service.PlayerDataService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -9,6 +10,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/players")
+@Profile("!hosted")
 public class PlayerController {
 
     @Autowired

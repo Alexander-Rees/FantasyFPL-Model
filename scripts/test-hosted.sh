@@ -15,7 +15,7 @@ cleanup() {
 docker build -q -t "$image" backend
 docker network create --internal "$network" >/dev/null
 trap cleanup EXIT
-db=$(docker run -d --network "$network" --network-alias db -e POSTGRES_PASSWORD=fpl-ci-password postgres:latest)
+db=$(docker run -d --network "$network" --network-alias db -e POSTGRES_PASSWORD=fpl-ci-password postgres:17)
 for i in {1..40}; do
   if docker exec "$db" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
   sleep 1
@@ -26,11 +26,15 @@ docker image inspect "$image" --format 'Image architecture {{.Architecture}}'
 period=${HOSTED_PERIOD_US:-100000}
 quota=${HOSTED_QUOTA_US:-10000}
 echo "CPU quota $quota us per $period us"
+docker exec "$db" psql -U postgres -v ON_ERROR_STOP=1 -c "
+  CREATE ROLE health_check LOGIN PASSWORD 'fpl-ci-password';
+  REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+  ALTER ROLE health_check SET default_transaction_read_only = on;"
 start=$SECONDS
 api=$(docker run -d --network "$network" --memory=512m --memory-swap=512m --cpu-period="$period" --cpu-quota="$quota" \
   -e SPRING_PROFILES_ACTIVE=hosted -e PORT=10000 \
   -e SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/postgres \
-  -e SPRING_DATASOURCE_USERNAME=postgres -e SPRING_DATASOURCE_PASSWORD=fpl-ci-password "$image")
+  -e SPRING_DATASOURCE_USERNAME=health_check -e SPRING_DATASOURCE_PASSWORD=fpl-ci-password "$image")
 probe() { docker exec "$api" wget -T 6 -qO- "http://127.0.0.1:10000/actuator/health/$1"; }
 until probe readiness 2>/dev/null | grep -q '"status":"UP"'; do
   if (( SECONDS - start > ${HOSTED_TIMEOUT:-240} )) || [[ $(docker inspect -f '{{.State.Running}}' "$api") != true ]]; then
@@ -41,8 +45,8 @@ until probe readiness 2>/dev/null | grep -q '"status":"UP"'; do
 done
 echo "Ready after $((SECONDS-start)) seconds"
 probe liveness | grep -q '"status":"UP"'
-for route in api/v1/players api/v1/auth/login api/v1/team/players actuator/metrics actuator/health; do
-  response=$(docker exec "$api" wget -S -O- "http://127.0.0.1:10000/$route" 2>&1) && exit 1
+for route in api/v1/me/squad api/v1/players api/v1/auth/login api/v1/team/players actuator/metrics actuator/health; do
+  response=$(docker exec "$api" wget -T 10 -t 1 -S -O- "http://127.0.0.1:10000/$route" 2>&1) && exit 1
   grep -Eq 'HTTP/1.[01] 403' <<<"$response" || { echo "$response"; exit 1; }
 done
 for i in {1..10}; do probe readiness | grep -q '"status":"UP"'; done
@@ -51,4 +55,8 @@ tables=$(docker exec "$db" psql -U postgres -Atc "select count(*) from pg_tables
 docker stats --no-stream --format 'Final memory {{.MemUsage}}' "$api"
 docker exec "$api" grep VmHWM /proc/1/status
 docker exec "$api" sh -ec 'if test -r /sys/fs/cgroup/memory.peak; then cat /sys/fs/cgroup/memory.peak; fi'
+docker stop -t 5 "$db" >/dev/null
+response=$(docker exec "$api" wget -T 12 -t 1 -S -O- http://127.0.0.1:10000/actuator/health/readiness 2>&1) && exit 1
+grep -Eq 'HTTP/1.[01] 503' <<<"$response" || { echo "$response"; exit 1; }
+probe liveness | grep -q '"status":"UP"'
 echo "Hosted smoke passed with no application tables created."
