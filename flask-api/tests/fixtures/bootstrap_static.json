@@ -1,4 +1,5 @@
 {
+  "events": [{"id": 1, "deadline_time": "2026-08-21T17:30:00Z", "is_current": true}],
   "teams": [
     {"id": 1, "name": "Arsenal", "short_name": "ARS"},
     {"id": 2, "name": "Chelsea", "short_name": "CHE"}

@@ -68,7 +68,6 @@ Before staging or pushing, treat credential leakage as a hard stop. Real API key
 
 ### Related docs
 
-- `docs/CI_CD.md` — CI jobs and fail-closed rules
-- `docs/BRANCH_PROTECTION.md` — required status checks on `main`
+- `docs/CI_CD.md` — CI jobs, fail-closed rules, and the live **Protect main** ruleset
 - `README.md` — Testing section
 - `env.example` — placeholder env template (safe to commit)

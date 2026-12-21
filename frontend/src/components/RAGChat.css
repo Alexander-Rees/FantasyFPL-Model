@@ -312,3 +312,30 @@
   }
 }
 
+.assistant-page {
+  max-width: 900px;
+  margin: 24px auto;
+  padding: 0 12px;
+}
+.rag-mode-link {
+  display: inline-block;
+  margin-top: 8px;
+  color: #513793;
+  font-size: 14px;
+}
+.rag-trace {
+  margin-top: 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.rag-trace summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+@media (max-width: 540px) {
+  .rag-chat-header .clear-chat-button {
+    position: static;
+    display: block;
+    margin-top: 8px;
+  }
+}

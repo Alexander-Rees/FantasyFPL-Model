@@ -4,6 +4,7 @@ import Login from '../components/Login';
 import Register from '../components/Register';
 import Dashboard from '../components/Dashboard';
 import TeamManagement from '../components/TeamManagement'; // Import the TeamManagement component
+import RAGChat from '../components/RAGChat';
 import News from '../components/News';
 import PrivateRoute from '../components/PrivateRoutes';
 
@@ -17,6 +18,7 @@ const AppRoutes = () => (
       {/* Protected Routes */}
       <Route element={<PrivateRoute />}>
         <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/assistant" element={<main className="assistant-page"><RAGChat agent /></main>} />
         <Route path="/news" element={<News />} />
         <Route path="/team" element={<TeamManagement />} />
       </Route>

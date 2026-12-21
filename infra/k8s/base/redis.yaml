@@ -17,11 +17,16 @@ spec:
       containers:
         - name: redis
           image: redis:7-alpine
+          args: ["redis-server", "--requirepass", "$(REDISCLI_AUTH)"]
+          env:
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef: {name: redis-auth, key: REDIS_PASSWORD}
           ports:
             - containerPort: 6379
           readinessProbe:
             exec:
-              command: ["redis-cli", "ping"]
+              command: ["sh", "-ec", "redis-cli ping | grep -qx PONG"]
             initialDelaySeconds: 2
             periodSeconds: 5
 ---

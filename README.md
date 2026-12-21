@@ -47,7 +47,7 @@ graph TB
 ### Prerequisites
 
 - Docker & Docker Compose
-- (Optional) Java 17, Maven, Node 20, Python 3.11 for local dev
+- (Optional) Java 17, Maven, Node 22.12+, Python 3.11 for local dev
 
 ### One-Command Deployment
 
@@ -119,8 +119,13 @@ The [gameweek poller](flask-api/GAMEWEEK_JOBS.md) is opt-in. The signed-in
 
 Use [env.example](env.example) for local configuration. Compose expects an
 external PostgreSQL instance. Set `DB_*` for Python and `SPRING_DATASOURCE_*`
-for Spring to the same database. Set a shared internal token and a random JWT
-secret of at least 32 bytes. Keep credentials in the ignored `.env` file.
+for Spring to the same database. Generate independent values for `JWT_SECRET`, `INTERNAL_API_TOKEN` and
+`REDIS_PASSWORD` by running `openssl rand -hex 32` three times. Store them in
+the ignored root `.env`. Use the same values for native services, including
+`llm-service/.env`. Compose publishes services only on loopback. The Python
+APIs allow browser requests from localhost and 127.0.0.1 on port 3000 by
+default. Set `CORS_ALLOWED_ORIGINS` to a comma-separated list of exact
+origins for other deployments.
 
 ## Development
 
@@ -190,6 +195,50 @@ Leave the cluster up while iterating:
 ```bash
 KEEP_CLUSTER=1 ./scripts/test-integration-kind.sh
 ```
+
+### Local Kubernetes
+
+Use Docker, kind, kubectl and Python 3. The disposable cluster binds ports
+3000, 5001, 5002 and 8081 to loopback. Stop other instances first.
+
+```bash
+WITH_ASSISTANT=1 ./scripts/k8s-up.sh
+export KUBECONFIG="${TMPDIR:-/tmp}/fpl-local.kubeconfig"
+kubectl -n fpl get deployments,cronjobs
+# Reset this disposable cluster and its data when finished
+kind delete cluster --name fpl-local
+```
+
+The script uses ephemeral PostgreSQL and test credentials. Omit
+`WITH_ASSISTANT=1` for the smaller stack. The smoke test signs in, verifies
+a complete XI and bench, and starts a fixture-only poll from a suspended
+CronJob. Never enable that fixture poller against real data.
+
+For development with an external database, use a **separate cluster**.
+Create the `fpl` namespace and supply `supabase-db` from an ignored local
+env file with the keys in `infra/k8s/overlays/dev/secret-example.yaml`.
+The example is excluded from the overlay. Load the three app images as
+shown in `scripts/test-integration-kind.sh` before applying the dev overlay.
+
+```bash
+kubectl create namespace fpl
+kubectl -n fpl create secret generic supabase-db --from-env-file=/path/to/private-db.env
+# private-redis.env contains only REDIS_PASSWORD=<random value>
+kubectl -n fpl create secret generic redis-auth --from-env-file=/path/to/private-redis.env
+kubectl apply -k infra/k8s/overlays/dev
+```
+
+For the optional assistant, load `fpl-llm:dev` and create `assistant-auth`
+from a separate env file containing only the shared `JWT_SECRET` and
+`INTERNAL_API_TOKEN`. Apply `kubectl apply -k infra/k8s/assistant`. A single
+replica uses a persistent volume. Follow [article indexing](llm-service/VECTOR_STORE.md)
+before asking strategy questions. [Assistant setup](llm-service/AGENT.md)
+covers the provider opt-in. The app is available at `/assistant`.
+
+The dev poller remains suspended until a scoring worker with the versioned
+model and matching Redis is available. The [gameweek commands](flask-api/GAMEWEEK_JOBS.md)
+describe the worker and retry behavior. For staging use a separate namespace
+and database project with distinct secrets. Never reuse the local test credentials.
 
 ### Branch protection
 
@@ -264,7 +313,7 @@ GitHub Actions workflows:
 - ✅ Service-to-service authentication (`X-Internal-Token`)
 - ✅ Secrets via environment variables (never in code)
 - ✅ CORS configured for specific origins
-- ✅ Non-root containers
+- Backend and Flask images run as non-root users
 - ✅ Input validation with Jakarta Validation
 - ✅ Problem Details (RFC 7807) error responses
 

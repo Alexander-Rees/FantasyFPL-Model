@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: fpl
+resources:
+  - service.yaml
+configMapGenerator:
+  - name: assistant-config
+    literals:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - BACKEND_URL=http://backend-api:8081
+      - VECTOR_DB_PATH=/app/data/vector_db
+      - HF_HOME=/app/data/huggingface
+      - AGENT_PROVIDER_ENABLED=false
+      - FPL_SEASON=2026-27

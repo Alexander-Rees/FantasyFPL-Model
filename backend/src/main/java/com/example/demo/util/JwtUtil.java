@@ -21,7 +21,8 @@ public class JwtUtil {
 
     public JwtUtil(@Value("${jwt.secret}") String secret) {
         byte[] keyBytes = secret == null ? new byte[0] : secret.getBytes(StandardCharsets.UTF_8);
-        if (keyBytes.length < MIN_SECRET_BYTES) {
+        if (keyBytes.length < MIN_SECRET_BYTES || secret.isBlank() || secret.startsWith("replace-me")
+                || secret.equals("your-jwt-secret-change-in-production")) {
             throw new IllegalStateException(
                     "jwt.secret / JWT_SECRET must be at least " + MIN_SECRET_BYTES + " bytes for HS256");
         }

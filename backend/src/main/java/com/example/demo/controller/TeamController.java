@@ -4,6 +4,7 @@ import com.example.demo.dto.CreateTeamDTO;
 import com.example.demo.dto.FplImportRequestDTO;
 import com.example.demo.dto.OptimizeRequestDTO;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.access.AccessDeniedException;
 import com.example.demo.dto.PlayerDTO;
 
 import com.example.demo.model.Team;
@@ -34,6 +35,20 @@ public class TeamController {
     @Autowired
     private JobService jobs;
 
+    // Check legacy userId query parameters before dispatch, including on future team routes.
+    @ModelAttribute
+    void requireOwner(Authentication auth, @RequestParam(required = false) Long userId) {
+        if (auth == null || !(auth.getDetails() instanceof Long owner)
+                || (userId != null && !owner.equals(userId))) {
+            throw new AccessDeniedException("Team owner mismatch");
+        }
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    ResponseEntity<Void> forbidden() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    }
+
     @GetMapping
     public Team getTeam(@RequestParam Long userId) {
         return teamService.getTeamByUserId(userId);
@@ -59,7 +74,9 @@ public class TeamController {
     }
 
     @PostMapping("/create")
-    public Team createTeam(@RequestBody CreateTeamDTO createTeamDTO) {
+    public Team createTeam(@RequestBody CreateTeamDTO createTeamDTO, Authentication auth) {
+        requireOwner(auth, createTeamDTO.getUserId());
+        createTeamDTO.setUserId((Long) auth.getDetails());
         return teamService.createTeam(createTeamDTO);
     }
 
@@ -102,10 +119,7 @@ public class TeamController {
     public ResponseEntity<?> optimizeTeam(@RequestParam Long userId,
                                           @RequestBody OptimizeRequestDTO request,
                                           Authentication auth) {
-        if (!userId.equals(auth.getDetails()) ||
-                (request.getUserId() != null && !userId.equals(request.getUserId()))) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-        }
+        requireOwner(auth, request.getUserId());
         if (request.getBudget() != null && (!Double.isFinite(request.getBudget()) || request.getBudget() < 0)) {
             return ResponseEntity.badRequest().body(Map.of("message", "Invalid budget"));
         }

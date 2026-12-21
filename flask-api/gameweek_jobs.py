@@ -119,12 +119,20 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["poll-once", "work-once", "run-scheduler"])
+    parser.add_argument("--fixture", help="Local bootstrap JSON for isolated poll-once tests")
     args = parser.parse_args()
+    if args.fixture and args.command != "poll-once":
+        parser.error("--fixture only supports poll-once")
     client = get_redis_client()
     if client is None:
         raise SystemExit("Redis unavailable")
     if args.command == "poll-once":
-        poll_once(client)
+        if args.fixture:
+            with open(args.fixture) as handle:
+                fixture = json.load(handle)
+            poll_once(client, lambda: fixture)
+        else:
+            poll_once(client)
     elif args.command == "work-once":
         work_once(client)
     else:

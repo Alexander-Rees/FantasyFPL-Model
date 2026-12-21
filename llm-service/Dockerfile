@@ -1,6 +1,6 @@
 # LLM Service Dockerfile
 # Note: MLX is Apple Silicon only, so we use PyTorch/transformers in Docker
-FROM python:3.9-slim
+FROM python:3.11-slim
 
 WORKDIR /app
 
@@ -17,6 +17,7 @@ COPY requirements-docker.txt requirements.txt
 
 # Install Python dependencies
 RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.8.0+cpu && \
     pip install --no-cache-dir -r requirements.txt
 
 # Copy application code

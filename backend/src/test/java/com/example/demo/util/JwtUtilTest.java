@@ -26,6 +26,12 @@ class JwtUtilTest {
     }
 
     @Test
+    void rejectsPublicPlaceholders() {
+        assertThrows(IllegalStateException.class, () -> new JwtUtil("your-jwt-secret-change-in-production"));
+        assertThrows(IllegalStateException.class, () -> new JwtUtil("replace-me-with-32-plus-char-secret"));
+    }
+
+    @Test
     void rejectsTamperedToken() {
         JwtUtil issuer = new JwtUtil(SECRET);
         JwtUtil otherKey = new JwtUtil("another-jwt-secret-not-for-production");

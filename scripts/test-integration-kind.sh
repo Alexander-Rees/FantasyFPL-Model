@@ -45,13 +45,15 @@ cleanup() {
   if [[ $code -ne 0 ]]; then
     dump_logs
   fi
-  if [[ "$SKIP_KIND_BOOTSTRAP" != "1" && "$KEEP_CLUSTER" != "1" ]]; then
+  if [[ "$created" == "1" && "$KEEP_CLUSTER" != "1" ]]; then
     kind delete cluster --name "$CLUSTER_NAME" >/dev/null 2>&1 || true
   elif [[ "$KEEP_CLUSTER" == "1" ]]; then
     echo "KEEP_CLUSTER=1 — leaving kind cluster '$CLUSTER_NAME' running"
   fi
   exit $code
 }
+# Only clean up a cluster created by this invocation.
+created=0
 trap cleanup EXIT
 
 if [[ "$SKIP_KIND_BOOTSTRAP" != "1" ]]; then
@@ -59,14 +61,18 @@ if [[ "$SKIP_KIND_BOOTSTRAP" != "1" ]]; then
   docker build -t backend-api:ci -f backend/Dockerfile backend
   docker build -t flask-ml:ci -f flask-api/Dockerfile flask-api
 
+  docker build -t fpl-frontend:ci -f frontend/Dockerfile frontend
   echo "==> Creating kind cluster"
   if kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
-    kind delete cluster --name "$CLUSTER_NAME"
+    echo "Cluster already exists: $CLUSTER_NAME" >&2
+    exit 1
   fi
+  created=1
   kind create cluster --name "$CLUSTER_NAME" --config infra/k8s/kind.yaml
 
   echo "==> Loading images into kind"
   kind load docker-image backend-api:ci --name "$CLUSTER_NAME"
+  kind load docker-image fpl-frontend:ci --name "$CLUSTER_NAME"
   kind load docker-image flask-ml:ci --name "$CLUSTER_NAME"
 
   echo "==> Applying CI overlay"
@@ -95,6 +101,9 @@ wait_http() {
   echo "OK: $name"
 }
 
+kubectl -n fpl rollout status deploy/backend-worker --timeout=240s
+kubectl -n fpl rollout status deploy/frontend --timeout=180s
+wait_http "${FRONTEND_URL:-http://localhost:3000}/health" "frontend health"
 echo "==> Health checks"
 wait_http "${BACKEND_URL}/actuator/health" "backend health"
 wait_http "${FLASK_URL}/health" "flask health"
@@ -150,12 +159,11 @@ echo "==> Seed fixture players"
 kubectl -n fpl exec deploy/postgres -- \
   psql -U fpl -d fpl -v ON_ERROR_STOP=1 -c "
 INSERT INTO player (name, position, team, fpl_id, value, total_points, weekly_points, predicted_points)
-SELECT * FROM (VALUES
-  ('GK One', 'GK', 'ARS', 9001::bigint, 4.5::float8, 40, 2, 4.0::float8),
-  ('DEF One', 'DEF', 'CHE', 9002::bigint, 4.5::float8, 50, 3, 5.0::float8),
-  ('MID One', 'MID', 'LIV', 9003::bigint, 7.0::float8, 80, 5, 8.0::float8)
-) AS v(name, position, team, fpl_id, value, total_points, weekly_points, predicted_points)
-WHERE NOT EXISTS (SELECT 1 FROM player p WHERE p.fpl_id = v.fpl_id);
+SELECT 'Fixture ' || n,
+       CASE WHEN n <= 3 THEN 'GK' WHEN n <= 9 THEN 'DEF' WHEN n <= 15 THEN 'MID' ELSE 'FWD' END,
+       'Club ' || (n % 8), 9000+n, 5, n, 2, n/2.0
+FROM generate_series(1,20) n
+ON CONFLICT (fpl_id) DO NOTHING;
 "
 
 echo "==> GET /api/v1/players"
@@ -183,16 +191,45 @@ if [[ "$UNAUTH_OPT" != "401" ]]; then
   exit 1
 fi
 
-echo "==> Optimize (expects 200 or 202)"
-OPT_STATUS=$(curl -s -o /tmp/optimize.json -w "%{http_code}" \
-  -X POST "${BACKEND_URL}/api/v1/team/optimize?userId=${USER_ID}" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer ${TOKEN}" \
-  -d '{"budget":100.0,"freeTransfers":1,"formation":"3-4-3"}')
-if [[ "$OPT_STATUS" != "200" && "$OPT_STATUS" != "202" ]]; then
-  echo "ERROR: optimize returned $OPT_STATUS" >&2
-  cat /tmp/optimize.json >&2 || true
-  exit 1
-fi
+echo "==> Submit optimization and verify a completed squad"
+export TOKEN USER_ID BACKEND_URL
+"$PY" - <<'PYTHON'
+import json
+import os
+import time
+import urllib.request
 
+base = os.environ["BACKEND_URL"] + "/api/v1/"
+headers = {"Authorization": "Bearer " + os.environ["TOKEN"], "Content-Type": "application/json"}
+
+
+def call(path, body=None, expected=200):
+    req = urllib.request.Request(base + path, headers=headers, data=body)
+    with urllib.request.urlopen(req, timeout=10) as response:
+        if response.status != expected:
+            raise RuntimeError(f"Unexpected HTTP {response.status}")
+        return json.load(response)
+
+
+job = call("team/optimize?userId=" + os.environ["USER_ID"],
+           b'{"budget":100,"formation":"3-4-3"}', 202)
+for _ in range(90):
+    status = call("jobs/" + job["jobId"])
+    if status["status"] == "succeeded":
+        result = status["result"]
+        if len(result["optimalTeam"]) != 11 or len(result["bench"]) != 4 or result["totalValue"] > 100:
+            raise RuntimeError("Invalid squad")
+        break
+    if status["status"] not in ("queued", "running"):
+        raise RuntimeError("Optimization failed")
+    time.sleep(1)
+else:
+    raise TimeoutError("Optimization timed out")
+PYTHON
+unset TOKEN
+echo "==> Check scheduled polling against the CI fixture"
+job="poll-smoke-$(date +%s)"
+kubectl -n fpl create job --from=cronjob/gameweek-poller "$job"
+kubectl -n fpl wait --for=condition=complete --timeout=120s job/"$job"
+kubectl -n fpl exec deploy/redis -- redis-cli GET fpl:2026-27:last_digest | grep -Eq '^[0-9a-f]{64}$'
 echo "Integration smoke checks passed."

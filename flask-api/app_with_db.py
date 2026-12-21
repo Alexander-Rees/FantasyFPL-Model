@@ -37,6 +37,8 @@ except ImportError:
     PSYCOPG2_AVAILABLE = False
     Error = Exception
 import hashlib
+import hmac
+from re import escape
 import jwt
 from functools import wraps
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -51,8 +53,18 @@ logger = logging.getLogger(__name__)
 
 # Initialize Flask app
 app = Flask(__name__)
-CORS(app)  # Enable CORS for frontend integration
-app.config['SECRET_KEY'] = os.getenv('SECRET_KEY') or os.getenv('JWT_SECRET') or 'your-jwt-secret-change-in-production'
+
+origins = [origin.strip() for origin in os.getenv(
+    "CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
+).split(",") if origin.strip() and "*" not in origin]
+CORS(app, origins=["^" + escape(origin) + "$" for origin in origins],
+     methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+     allow_headers=["Authorization", "Content-Type"])
+secret = os.environ["JWT_SECRET"]
+if len(secret.strip().encode()) < 32 or secret.startswith("replace-me") or secret == "your-jwt-secret-change-in-production":
+    raise RuntimeError("Configure a private JWT_SECRET of at least 32 bytes")
+app.config["SECRET_KEY"] = secret
+
 
 # Database Configuration from env vars
 DB_CONFIG = {
@@ -228,9 +240,11 @@ def internal_or_token_required(f):
     def decorated(*args, **kwargs):
         # Check for internal token first (service-to-service)
         internal_token = request.headers.get('X-Internal-Token')
-        expected_internal = os.getenv('INTERNAL_API_TOKEN', 'dev-internal-token')
+        expected_internal = os.getenv('INTERNAL_API_TOKEN', '').strip()
         
-        if internal_token and internal_token == expected_internal:
+        if (internal_token and expected_internal and expected_internal != "dev-internal-token"
+                and not expected_internal.startswith("replace-me")
+                and hmac.compare_digest(internal_token.encode(), expected_internal.encode())):
             # Service-to-service call, use None for user_id
             return f(None, *args, **kwargs)
         
@@ -731,11 +745,11 @@ def not_found(error):
 def internal_error(error):
     return jsonify({'error': 'Internal server error'}), 500
 
-# Initialize the app
-if __name__ == '__main__':
-    # Load ML model on startup
-    if load_ml_model():
-        logger.info("🚀 FPL Team Optimization API with PostgreSQL starting...")
-        app.run(debug=True, host='0.0.0.0', port=5001)
-    else:
-        logger.error("❌ Failed to load ML model. API cannot start.")
+def create_app():
+    if not load_ml_model():
+        raise RuntimeError("Failed to load ML model")
+    return app
+
+
+if __name__ == "__main__":
+    create_app().run(debug=False, host="127.0.0.1", port=5001)

@@ -21,6 +21,9 @@ spec:
           ports:
             - containerPort: 8081
           env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: redis-auth, key: REDIS_PASSWORD}
             - name: SPRING_PROFILES_ACTIVE
               value: docker
             - name: FLASK_API_URL
@@ -29,10 +32,8 @@ spec:
               value: redis
             - name: REDIS_PORT
               value: "6379"
-            - name: INTERNAL_API_TOKEN
-              value: ci-internal-token
-            - name: JWT_SECRET
-              value: ci-jwt-secret-not-for-production-use
+            - name: OPTIMIZE_WORKER_ENABLED
+              value: "false"
             - name: JAVA_OPTS
               value: "-Xms256m -Xmx512m"
           readinessProbe:

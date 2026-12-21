@@ -104,3 +104,8 @@ model-files/*_backup_*.pkl
 
 # Temporary optimization files
 docs/
+
+# Local season artifacts and scraped third-party articles
+flask-api/models/*/
+llm-service/scraper/data/raw/scraped/*-*/
+llm-service/data/season_index/

@@ -34,3 +34,16 @@ For a real Chroma check with temporary sample articles, run
 `python tests/smoke_season_index.py` with the service dependencies and cached
 `all-MiniLM-L6-v2` model. This runs offline, verifies repeated upserts and
 week filtering, and leaves the configured article collection alone.
+
+Compose mounts `llm-service/data/season_index` at `/app/data/vector_db`.
+Set `VECTOR_DB_PATH=data/season_index` for the equivalent local CLI.
+For a dedicated kind cluster, copy only the season folder and run ingestion
+on the single assistant replica so it writes to the serving PVC. Run these
+commands from `llm-service` after scraping.
+
+```sh
+kubectl -n fpl exec deploy/llm-service -- mkdir -p /app/scraper/data/raw/scraped
+tar -C scraper/data/raw/scraped -cf - 2026-27 | kubectl -n fpl exec -i deploy/llm-service -- tar -C /app/scraper/data/raw/scraped -xf -
+kubectl -n fpl exec deploy/llm-service -- python -m app.core.ingestion
+kubectl -n fpl rollout restart deploy/llm-service
+```

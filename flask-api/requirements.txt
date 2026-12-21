@@ -10,3 +10,5 @@ redis
 prometheus-client
 psycopg2-binary
 PyJWT
+
+gunicorn>=23,<27

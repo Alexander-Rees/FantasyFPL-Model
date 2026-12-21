@@ -4,7 +4,9 @@ kind: Kustomization
 namespace: fpl
 resources:
   - ../../base
-  - secret-example.yaml
 patches:
   - path: backend-supabase-patch.yaml
+    target:
+      kind: Deployment
+      name: backend-(api|worker)
   - path: flask-supabase-patch.yaml

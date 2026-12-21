@@ -20,7 +20,10 @@ public class FlaskOptimizationClient {
     private final String token;
 
     public FlaskOptimizationClient(RestTemplateBuilder builder, @Value("${flask.api.url}") String flaskUrl,
-                                   @Value("${INTERNAL_API_TOKEN:dev-internal-token}") String token) {
+                                   @Value("${internal.api.token}") String token) {
+        if (token.isBlank() || token.equals("dev-internal-token") || token.startsWith("replace-me")) {
+            throw new IllegalStateException("Configure INTERNAL_API_TOKEN");
+        }
         this.rest = builder.setConnectTimeout(Duration.ofSeconds(3)).setReadTimeout(Duration.ofSeconds(25)).build();
         this.url = flaskUrl + "/api/optimize";
         this.token = token;

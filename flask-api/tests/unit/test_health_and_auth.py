@@ -74,3 +74,18 @@ def test_optimization_cache_is_scoped_to_owner_pool_team_and_version():
         {"gw": 9}, {"budget": 50}, {"players": [players[0], {"id": 4, "predictedPoints": 1}]},
     ]:
         assert optimization_cache_key({**data, **change}, None) != key
+
+
+def test_cors_exact_origin(client):
+    for origin in ("https://example.com", "http://localhost:3000.example.com"):
+        response = client.get("/health", headers={"Origin": origin})
+        assert "Access-Control-Allow-Origin" not in response.headers
+    allowed = "http://localhost:3000"
+    response = client.get("/health", headers={"Origin": allowed})
+    assert response.headers["Access-Control-Allow-Origin"] == allowed
+
+
+def test_missing_internal_token_has_no_default(client, monkeypatch):
+    monkeypatch.delenv("INTERNAL_API_TOKEN", raising=False)
+    response = client.post("/api/optimize", json={}, headers={"X-Internal-Token": "dev-internal-token"})
+    assert response.status_code == 401

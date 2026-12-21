@@ -21,18 +21,13 @@ spec:
           ports:
             - containerPort: 5001
           env:
-            - name: INTERNAL_API_TOKEN
-              value: ci-internal-token
-            - name: SECRET_KEY
-              value: ci-jwt-secret-not-for-production-use
-            - name: JWT_SECRET
-              value: ci-jwt-secret-not-for-production-use
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: redis-auth, key: REDIS_PASSWORD}
             - name: REDIS_HOST
               value: redis
             - name: REDIS_PORT
               value: "6379"
-            - name: DB_SSLMODE
-              value: disable
           readinessProbe:
             httpGet:
               path: /health

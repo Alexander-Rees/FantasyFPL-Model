@@ -7,7 +7,11 @@ import com.example.demo.service.FplImportService;
 import com.example.demo.service.JobService;
 import com.example.demo.service.TeamService;
 import com.example.demo.util.JwtUtil;
+import java.util.List;
 import java.util.Map;
+import com.example.demo.model.User;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -117,5 +121,40 @@ class TeamSecurityTest {
         mockMvc.perform(post(url).param("userId", "1").header("Authorization", token)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"userId\":2}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void cannotAccessOrModifyAnotherManagersTeam() throws Exception {
+        String token = "Bearer " + jwtUtil.generateToken("manager@example.com", 1L);
+        String url = "/api/v1/team";
+        for (var request : List.of(get(url), get(url + "/players"), post(url).param("playerId", "7"),
+                delete(url + "/7"), post(url + "/import/fpl-entry").content("{\"entryId\":7}"),
+                get(url + "/optimal_team"), get(url + "/top_players"), get(url + "/test"))) {
+            mockMvc.perform(request.param("userId", "2").header("Authorization", token)
+                            .contentType(MediaType.APPLICATION_JSON))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(post(url + "/create").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"userId\":2}"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(teamService, fplImportService);
+    }
+
+    @Test
+    void ownerCanImportAndReadPlayersWithoutExposingPassword() throws Exception {
+        String token = "Bearer " + jwtUtil.generateToken("manager@example.com", 1L);
+        Team team = new Team();
+        User owner = new User(1L);
+        owner.setPassword("Password1");
+        team.setUser(owner);
+        when(fplImportService.importTeamFromFpl(1L, 7L)).thenReturn(team);
+        mockMvc.perform(post("/api/v1/team/import/fpl-entry").param("userId", "1")
+                        .header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"entryId\":7}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.id").value(1))
+                .andExpect(jsonPath("$.user.password").doesNotExist());
+        mockMvc.perform(get("/api/v1/team/players").param("userId", "1").header("Authorization", token))
+                .andExpect(status().isOk());
     }
 }

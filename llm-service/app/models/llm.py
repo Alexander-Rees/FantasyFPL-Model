@@ -114,7 +114,7 @@ class LLMModel:
                     hf_model,
                     torch_dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
                     device_map="auto" if torch.cuda.is_available() else None,
-                    trust_remote_code=True
+                    trust_remote_code=False
                 )
                 if not torch.cuda.is_available():
                     self.model = self.model.to("cpu")

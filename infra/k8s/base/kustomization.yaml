@@ -6,3 +6,6 @@ resources:
   - redis.yaml
   - backend-api.yaml
   - flask-ml.yaml
+  - backend-worker.yaml
+  - frontend.yaml
+  - poller.yaml
