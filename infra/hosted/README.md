@@ -5,8 +5,14 @@ This directory is intentionally outside Spring's automatic Flyway location. Rese
 ## Before provisioning
 
 1. Confirm no payment method, enough shared free instance hours for **both** services, remaining builds and bandwidth, and the reset date. Stop if any allowance is uncertain. Verify Hobby and Actions spending controls separately. No scheduled keep-alives.
-2. Run `make test`, `scripts/test-hosted-owner.sh` and `scripts/test-hosted.sh`. Record readiness time separately from the functional verdict. The 90 second UX budget is stricter than the smoke timeout.
+2. Run `make test`, `scripts/test-hosted-owner.sh` and `scripts/test-hosted.sh`. Record readiness time separately from the functional verdict. The default gate requires readiness in under 90 seconds. A longer HOSTED_TIMEOUT is for diagnosis only.
 3. Rehearse a fresh encrypted backup and compare the saved IDs. Verify protected main and the tested revision. Use manual promotion with Blueprint auto-sync disabled. Applying a Blueprint can start a build immediately even with automatic deploys off.
+
+## Hosted image
+
+The hosted Dockerfile builds the existing Spring Boot application as a GraalVM native executable. The regular JVM Dockerfile remains available for development. Build on the target architecture. The compiler runs separately from the 512 MiB service and needs several GiB during the build. Check build minutes before any remote build.
+
+Spring AOT decides which conditional beans exist at **build time**. The Blueprint defaults to a health-only build. For an owner release, build with `--build-arg SQUAD=true` and set `HOSTED_SQUAD_ENABLED=true` at runtime. Never pass credentials as build arguments. An image and flag mismatch stops startup. Run `HOSTED_TEST_SQUAD=true scripts/test-hosted.sh` to test startup with the protected route and verify an unauthenticated GET returns 401. This test uses fixture origins and cannot verify real token issuance, JWKS retrieval or TLS to the provider.
 
 ## Health trial
 
@@ -20,4 +26,4 @@ The platform checks liveness. Separately require HTTP 200 on /actuator/health/re
 2. Review RLS and effective grants including PUBLIC. From a protected migration job, validate the original V1–V10 history and include this directory as an additional Flyway location. Run V11 once with a migration role authorized to create the reader group. Confirm no changed picks. Run link-owner.sql using psql with verified subject and legacy_id variables. Grant fpl_squad_reader only to the dedicated API login. Check permissions with that login before enabling reads.
 3. Set SUPABASE_ISSUER to the exact HTTPS project origin plus /auth/v1, SUPABASE_JWT_ALGORITHM to ES256 or RS256 as verified, HOSTED_FRONTEND_ORIGIN to the exact HTTPS origin without a trailing slash and HOSTED_SQUAD_ENABLED to true. Redeploy manually. Test unauthenticated, unmapped, and mapped GET requests before promoting the UI.
 4. Use frontend as Vercel root with the production-only REACT_APP_API_BASE_URL, REACT_APP_SUPABASE_URL and REACT_APP_SUPABASE_PUBLISHABLE_KEY. Both URLs are origins. Disable preview builds. Check /team after idle, recovery in the initiating browser, renewal and logout. The hosted build excludes the legacy UI.
-5. Roll back by disabling the flag, redeploying the verified health-only revision and revoking reader membership. Preserve mappings and all application rows for investigation. Keep writes and AI disabled.
+5. Roll back by revoking reader membership and deploying the verified health-only image with HOSTED_SQUAD_ENABLED=false. Preserve mappings and all application rows for investigation. Keep writes and AI disabled.
