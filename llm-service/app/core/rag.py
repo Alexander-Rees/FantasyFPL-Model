@@ -5,6 +5,9 @@ from app.models.vector_store import get_vector_store
 from app.models.llm import get_llm
 from app.core.config import settings
 import logging
+import re
+import time
+from app.core.advice import captain_advice, captain_request, similarity
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +150,8 @@ Please provide a helpful answer based on the expert context above."""
         prompt = self.llm.format_prompt(system_prompt, user_message)
         
         # Generate response
-        response = self.llm.generate_text(prompt)
+        response = self.llm.generate_text(prompt, max_tokens=min(128, settings.MAX_NEW_TOKENS),
+                                          system_message=system_prompt, user_message=user_message)
         
         return response
     
@@ -172,11 +176,12 @@ Please provide a helpful answer based on the expert context above."""
         Returns:
             Dict with 'answer' and optionally 'sources'
         """
-        logger.info(f"RAG query: {query}")
-        if user_context:
-            player_count = len(user_context.get('team_players', []))
-            logger.info(f"User context: {player_count} players, budget={user_context.get('budget')}, transfers={user_context.get('free_transfers')}")
-        
+        started = time.monotonic()
+        if captain_request(query):
+            answer = captain_advice((user_context or {}).get("team_players"))
+            logger.info("captain ranking ms=%.1f", (time.monotonic() - started) * 1000)
+            return {"answer": answer, "sources": []}
+
         # Retrieve context
         context_chunks = self.retrieve_context(
             query=query,
@@ -184,7 +189,7 @@ Please provide a helpful answer based on the expert context above."""
             gameweek=gameweek
         )
         
-        logger.info(f"Retrieved {len(context_chunks)} relevant chunks")
+        logger.info("retrieval chunks=%d ms=%.1f", len(context_chunks), (time.monotonic() - started) * 1000)
         
         if not context_chunks:
             return {
@@ -193,7 +198,17 @@ Please provide a helpful answer based on the expert context above."""
             }
         
         # Generate response with user context
-        answer = self.generate_response(query, context_chunks, user_context=user_context)
+        answer = ""
+        if settings.ARTICLE_GENERATION_ENABLED:
+            generated = time.monotonic()
+            answer = self.generate_response(query, context_chunks, user_context=user_context)
+            logger.info("generation ms=%.1f", (time.monotonic() - generated) * 1000)
+            answer = re.split(r"(?<!\S)#\w", answer, maxsplit=1)[0].strip()
+        if not answer or answer.startswith("[Placeholder"):
+            answer = "From the indexed articles:\n" + "\n".join(
+                f"GW{chunk['metadata']['gameweek']} — {' '.join(chunk['text'].split())[:240]}"
+                for chunk in context_chunks[:2]
+            )
         
         result = {"answer": answer}
         
@@ -205,7 +220,7 @@ Please provide a helpful answer based on the expert context above."""
                     "gameweek": chunk['metadata']['gameweek'],
                     "category": chunk['metadata']['category'],
                     "url": chunk['metadata']['url'],
-                    "relevance": 1 - chunk['distance']  # Convert distance to relevance
+                    "relevance": similarity(chunk['distance'])
                 }
                 for chunk in context_chunks
             ]

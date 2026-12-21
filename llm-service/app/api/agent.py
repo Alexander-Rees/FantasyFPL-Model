@@ -1,5 +1,6 @@
 """Authenticated, bounded FPL assistant. The model never receives credentials."""
 import asyncio
+from app.core.advice import captain_advice, captain_request
 import json
 import re
 import os
@@ -78,6 +79,8 @@ class Turn:
     async def read(self, tool):
         if tool == "get_user_squad":
             players = await self.backend(f"team/players?userId={self.owner}")
+            if captain_request(self.query):
+                return captain_advice(players)
             return "Your squad: " + ", ".join(
                 f"{p['name']} ({p['position']}, {p['team']})" for p in players[:15]
             ) if players else "No squad imported yet."
@@ -140,6 +143,8 @@ class Turn:
         match = JOB.fullmatch(self.query)
         if match:
             return await self.job(UUID(match[1]))
+        if captain_request(self.query):
+            return await self.call("get_user_squad")
         personal = re.search(r"\b(my|our)\b.*\b(team|squad|transfers?|players?|captain)\b", self.query, re.I)
         if personal:
             await self.call("get_user_squad")

@@ -251,6 +251,11 @@ class LLMModel:
                         user_message or ""
                     )
                 
+                if system_message and user_message and self.tokenizer.chat_template:
+                    prompt = self.tokenizer.apply_chat_template([
+                        {"role": "system", "content": system_message},
+                        {"role": "user", "content": user_message},
+                    ], tokenize=False, add_generation_prompt=True)
                 inputs = self.tokenizer(prompt, return_tensors="pt").to(device)
                 
                 if inputs.input_ids.nelement() == 0:
@@ -262,12 +267,14 @@ class LLMModel:
                         inputs.input_ids,
                         attention_mask=inputs.attention_mask,
                         max_new_tokens=max_tokens,
+                        max_time=10.0,
+                        no_repeat_ngram_size=4,
                         temperature=temperature,
                         top_p=top_p,
                         do_sample=True,
                         pad_token_id=self.tokenizer.eos_token_id
                     )
-                response = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+                response = self.tokenizer.decode(outputs[0, inputs.input_ids.shape[1]:], skip_special_tokens=True)
             else:
                 # Fallback placeholder
                 logger.warning("LLM generation unavailable; returning placeholder response.")

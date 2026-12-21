@@ -18,7 +18,8 @@ class Settings(BaseSettings):
     LLM_MODEL_NAME: str = "mlx-community/Meta-Llama-3.1-8B-Instruct-4bit"
     LLM_MODEL_PATH: str = "data/models/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf"
     LLM_HF_MODEL_NAME: str = "Qwen/Qwen2.5-1.5B-Instruct"  # Fallback PyTorch model
-    MAX_NEW_TOKENS: int = 1024
+    ARTICLE_GENERATION_ENABLED: bool = False
+    MAX_NEW_TOKENS: int = 128
     TEMPERATURE: float = 0.7
     TOP_P: float = 0.9
     

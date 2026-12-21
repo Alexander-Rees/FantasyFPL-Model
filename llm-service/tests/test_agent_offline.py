@@ -70,8 +70,8 @@ class AgentTests(unittest.TestCase):
 
     def test_routing(self):
         cases = {
-            "Best captain?": ["retrieve_articles"],
-            "Captain for my team": ["get_user_squad", "retrieve_articles"],
+            "Best captain?": ["get_user_squad"],
+            "Captain for my team": ["get_user_squad"],
             "Which transfers for my squad?": ["get_user_squad", "retrieve_articles"],
             "Show my team": ["get_user_squad"],
             "Injury concerns": ["get_player_news"],

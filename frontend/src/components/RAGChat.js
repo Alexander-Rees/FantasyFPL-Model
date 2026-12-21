@@ -27,7 +27,7 @@ async function askAgent(query, signal) {
   throw new Error("The assistant timed out. Please try again.");
 }
 
-function askArticles(query, teamContext) {
+function askArticles(query, teamContext, signal) {
   const body = { query, include_sources: true };
   if (teamContext) {
     body.user_context = {
@@ -36,7 +36,7 @@ function askArticles(query, teamContext) {
       free_transfers: teamContext.freeTransfers,
     };
   }
-  return axios.post(`${llmApiUrl}/api/v1/query`, body, { headers: { Authorization: null } });
+  return axios.post(`${llmApiUrl}/api/v1/query`, body, { headers: { Authorization: null }, timeout: 20000, signal });
 }
 
 const RAGChat = ({ teamContext, agent = false }) => {
@@ -72,7 +72,7 @@ const RAGChat = ({ teamContext, agent = false }) => {
     const controller = new AbortController();
     pending.current = controller;
     try {
-      const response = await (agent ? askAgent(userMessage, controller.signal) : askArticles(userMessage, teamContext));
+      const response = await (agent ? askAgent(userMessage, controller.signal) : askArticles(userMessage, teamContext, controller.signal));
       if (!response.data?.answer) throw new Error("No answer was returned. Please try again.");
 
       // Add assistant response
@@ -89,6 +89,7 @@ const RAGChat = ({ teamContext, agent = false }) => {
       if (controller.signal.aborted) return;
       const detail = err.response?.data?.detail;
       setError(
+        err.code === "ECONNABORTED" ? "The assistant timed out. Please try again." :
         err.response?.status === 401 ? "Please sign in again to use the assistant." :
         typeof detail === "string" ? detail :
         err.message || "The assistant is unavailable. Please try again."
@@ -174,12 +175,6 @@ const RAGChat = ({ teamContext, agent = false }) => {
                             <a href={source.url} target="_blank" rel="noopener noreferrer">{source.title}</a>
                           ) : source.title}
                           {source.gameweek > 0 && ` (GW${source.gameweek})`}
-                          {source.relevance != null && (
-                            <span className="relevance">
-                              {" "}
-                              - {Math.round(source.relevance * 100)}% relevant
-                            </span>
-                          )}
                         </li>
                       ))}
                     </ul>
