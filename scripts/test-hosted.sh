@@ -4,11 +4,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 network="fpl-check-$$"
 image="fpl-hosted:check-$$"
+tls=$(mktemp -d)
 db=""
 api=""
 cleanup() {
   if [[ -n "$api" ]]; then docker rm -fv "$api" >/dev/null; fi
   if [[ -n "$db" ]]; then docker rm -fv "$db" >/dev/null; fi
+  rm -f "$tls/db.crt"
+  rmdir "$tls"
   docker network rm "$network" >/dev/null
   docker image rm "$image" >/dev/null
 }
@@ -21,6 +24,16 @@ for i in {1..40}; do
   sleep 1
 done
 docker exec "$db" pg_isready -h 127.0.0.1 -U postgres
+# Generate a one-use certificate inside Postgres. Only its public part leaves the container.
+docker exec -u postgres "$db" sh -ec '
+  cd "$PGDATA"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=db -addext subjectAltName=DNS:db \
+    -keyout server.key -out server.crt 2>/dev/null
+  chmod 600 server.key
+  echo "ssl=on" >> postgresql.conf
+  pg_ctl reload
+  cat server.crt > /tmp/db.crt'
+docker cp "$db:/tmp/db.crt" "$tls/db.crt"
 docker image inspect "$image" --format 'Image architecture {{.Architecture}}'
 # Keep the quota ratio fixed when comparing scheduler periods.
 period=${HOSTED_PERIOD_US:-100000}
@@ -34,10 +47,11 @@ squad=${HOSTED_TEST_SQUAD:-false}
 deadline=${HOSTED_TIMEOUT:-90}
 start=$SECONDS
 api=$(docker run -d --network "$network" --memory=512m --memory-swap=512m --cpu-period="$period" --cpu-quota="$quota" \
+  -v "$tls/db.crt:/app/test-db.crt:ro" \
   -e HOSTED_SQUAD_ENABLED="$squad" -e HOSTED_FRONTEND_ORIGIN=https://ui.example \
   -e SUPABASE_ISSUER=https://project.example/auth/v1 \
   -e SPRING_PROFILES_ACTIVE=hosted -e PORT=10000 \
-  -e SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/postgres \
+  -e 'SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/postgres?sslmode=verify-full&sslrootcert=/app/test-db.crt' \
   -e SPRING_DATASOURCE_USERNAME=health_check -e SPRING_DATASOURCE_PASSWORD=fpl-ci-password "$image")
 probe() { docker exec "$api" wget -t 1 -T 6 -qO- "http://127.0.0.1:10000/actuator/health/$1"; }
 until probe readiness 2>/dev/null | grep -q '"status":"UP"'; do
@@ -63,6 +77,8 @@ for route in api/v1/me/squad api/v1/players api/v1/auth/login api/v1/team/player
   grep -Eq "HTTP/1[.][01] $expected" <<<"$response" || { echo "$response"; exit 1; }
 done
 for i in {1..10}; do probe readiness | grep -q '"status":"UP"'; done
+secure=$(docker exec "$db" psql -U postgres -Atc "select count(*) from pg_stat_ssl join pg_stat_activity using(pid) where usename='health_check' and ssl")
+(( secure > 0 ))
 tables=$(docker exec "$db" psql -U postgres -Atc "select count(*) from pg_tables where schemaname='public'")
 [[ "$tables" == 0 ]]
 docker stats --no-stream --format 'Final memory {{.MemUsage}}' "$api"
