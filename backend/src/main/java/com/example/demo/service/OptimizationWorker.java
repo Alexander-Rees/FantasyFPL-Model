@@ -1,5 +1,6 @@
 package com.example.demo.service;
 
+import org.springframework.context.annotation.Profile;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -10,6 +11,7 @@ import org.springframework.stereotype.Component;
 @Component
 @EnableScheduling
 @ConditionalOnProperty(name = "optimize.worker.enabled", havingValue = "true", matchIfMissing = true)
+@Profile("!hosted")
 public class OptimizationWorker {
     private static final Logger log = LoggerFactory.getLogger(OptimizationWorker.class);
     private final JobService jobs;

@@ -1,5 +1,6 @@
 package com.example.demo.util;
 
+import org.springframework.context.annotation.Profile;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
@@ -12,6 +13,7 @@ import java.security.Key;
 import java.util.Date;
 
 @Component
+@Profile("!hosted")
 public class JwtUtil {
 
     private static final int JWT_EXPIRATION = 86400000; // 24 hours in milliseconds

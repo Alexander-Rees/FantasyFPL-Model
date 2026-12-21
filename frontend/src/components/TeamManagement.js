@@ -5,7 +5,9 @@ import { Link } from 'react-router-dom';
 import RAGChat from './RAGChat';
 import './TeamManagement.css';
 
-const API = (process.env.REACT_APP_API_BASE_URL || 'http://localhost:8081').replace(/\/$/, '') + '/api/v1';
+import { apiOrigin } from "../origins";
+
+const API = apiOrigin + "/api/v1";
 
 function waitForPoll(delay, signal) {
   return new Promise((resolve, reject) => {

@@ -10,6 +10,9 @@ from app.core.config import settings
 from app.api.agent import router as agent_router
 from app.core.rag import get_rag_pipeline
 import logging
+import time
+import asyncio
+from app.core.advice import similarity
 import hmac
 import os
 
@@ -28,6 +31,16 @@ app = FastAPI(
 )
 
 app.include_router(agent_router)
+
+
+@app.middleware("http")
+async def request_timing(request, call_next):
+    started = time.monotonic()
+    response = await call_next(request)
+    route = request.scope.get("route")
+    logger.info("route=%s status=%d ms=%.1f", getattr(route, "path", "unknown"),
+                response.status_code, (time.monotonic() - started) * 1000)
+    return response
 
 # CORS middleware
 app.add_middleware(
@@ -118,21 +131,23 @@ async def query_rag(request: QueryRequest):
                 'free_transfers': request.user_context.free_transfers,
             }
         
-        result = rag.answer_question(
+        result = await asyncio.wait_for(asyncio.to_thread(rag.answer_question,
             query=request.query,
             category=request.category,
             gameweek=request.gameweek,
             include_sources=request.include_sources,
             user_context=user_context
-        )
+        ), timeout=18)
         return QueryResponse(**result)
+    except asyncio.TimeoutError:
+        raise HTTPException(504, "Article lookup timed out. Please try again.")
     except Exception as e:
-        logger.error(f"RAG query error: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("Article query failed: %s", type(e).__name__)
+        raise HTTPException(500, "Article lookup unavailable.")
 
 
 @app.get("/api/v1/retrieve")
-async def retrieve_only(query: str, top_k: int = 5, gameweek: Optional[int] = Query(None, ge=1, le=38),
+def retrieve_only(query: str, top_k: int = 5, gameweek: Optional[int] = Query(None, ge=1, le=38),
                         category: Optional[str] = None):
     """Retrieve context without LLM generation"""
     try:
@@ -145,7 +160,7 @@ async def retrieve_only(query: str, top_k: int = 5, gameweek: Optional[int] = Qu
                 {
                     "text": c['text'][:500] + "..." if len(c['text']) > 500 else c['text'],
                     "metadata": c['metadata'],
-                    "relevance": 1 - c['distance']
+                    "relevance": similarity(c['distance'])
                 }
                 for c in chunks
             ]

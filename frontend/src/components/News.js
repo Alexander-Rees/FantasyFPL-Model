@@ -2,8 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import './News.css';
 
-const flask = (process.env.REACT_APP_FLASK_API_URL || 'http://localhost:5001').replace(/\/$/, '');
-const llm = (process.env.REACT_APP_LLM_API_URL || 'http://localhost:5002').replace(/\/$/, '');
+import { flaskOrigin as flask, assistantOrigin as llm } from "../origins";
 const labels = { a: 'Available', d: 'Doubtful', i: 'Injured', s: 'Suspended', u: 'Unavailable', n: 'Unavailable' };
 
 function useFeed(url, field, refresh) {

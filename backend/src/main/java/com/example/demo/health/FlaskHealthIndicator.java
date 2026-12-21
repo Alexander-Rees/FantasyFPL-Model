@@ -12,7 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 
 @Component
-@Profile("!test")
+@Profile("!test & !hosted")
 public class FlaskHealthIndicator implements HealthIndicator {
 
     @Value("${flask.api.url:http://localhost:5001}")

@@ -320,3 +320,27 @@ GitHub Actions workflows:
 ## License
 
 MIT
+
+## Hosted bootstrap checks
+
+The Spring `hosted` profile is for validating container startup and database
+connectivity. It permits GET requests only to `/actuator/health/liveness`
+and `/actuator/health/readiness`. Login and squad access remain disabled.
+Use an existing read-only database role. Configure `SPRING_DATASOURCE_URL`,
+`SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` and the platform
+`PORT`. Flyway and schema generation are off in this profile.
+
+Run the disposable PostgreSQL check locally with Docker. It does not read
+the application's env file. The default CPU budget is 10 ms per 100 ms.
+The control gives Java one CPU at the same memory limit.
+
+```bash
+scripts/test-hosted.sh
+HOSTED_QUOTA_US=100000 scripts/test-hosted.sh
+```
+
+For Vercel choose `frontend` as project root. Set `REACT_APP_API_BASE_URL`
+to a public HTTPS origin without a path. Hosted builds send all API calls
+to that origin. Keep database passwords and provider keys server-side.
+Validate the bundle locally from `frontend` with `node --test check-hosted.mjs`.
+The hosted frontend requires the later identity integration before sign-in.

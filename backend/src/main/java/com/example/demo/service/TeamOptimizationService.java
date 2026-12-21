@@ -1,5 +1,6 @@
 package com.example.demo.service;
 
+import org.springframework.context.annotation.Profile;
 import com.example.demo.dto.*;
 import com.example.demo.model.Player;
 import com.example.demo.model.Team;
@@ -11,6 +12,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
+@Profile("!hosted")
 public class TeamOptimizationService {
     private final TeamRepository teamRepository;
     private final PlayerRepository playerRepository;

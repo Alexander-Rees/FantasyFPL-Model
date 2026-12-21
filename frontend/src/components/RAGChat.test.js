@@ -46,7 +46,7 @@ test('article chat retains team context and ignores unsafe citation links', asyn
   expect(axios.post).toHaveBeenCalledWith(expect.stringMatching(/\/api\/v1\/query$/), {
     query: 'Who should I captain?', include_sources: true,
     user_context: { team_players: [{ name: 'Smith' }], budget: 95, free_transfers: 1 }
-  }, { headers: { Authorization: null } });
+  }, expect.objectContaining({ headers: { Authorization: null }, timeout: 20000, signal: expect.anything() }));
 });
 
 test('team tools never send a query without a signed-in session', async () => {
