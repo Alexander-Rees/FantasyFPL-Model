@@ -1,6 +1,6 @@
 # FPL AI Optimization System
 
-A production-ready microservices application for Fantasy Premier League team optimization with ML-powered recommendations.
+A microservices application for Fantasy Premier League team optimization with ML-powered recommendations.
 
 ## Architecture
 
@@ -11,19 +11,22 @@ graph TB
     end
     
     subgraph "Backend Services"
-        SB[Spring Boot API<br/>Port 8081<br/>Redis Cache]
+        SB[Spring Boot API<br/>Port 8081<br/>Job submission]
+        WK[Spring Boot Worker]
         FL[Flask ML Service<br/>Port 5001<br/>ML Models]
     end
     
     subgraph "Infrastructure"
-        DB[(MySQL 8.0<br/>Port 3306)]
+        DB[(PostgreSQL)]
         RD[(Redis 7<br/>Port 6379)]
     end
     
     UI -->|REST API v1| SB
-    SB -->|X-Internal-Token| FL
+    WK -->|X-Internal-Token| FL
+    WK -->|Read players| DB
     SB -->|JPA| DB
-    SB -->|Cache| RD
+    SB -->|Queue and status| RD
+    WK -->|Claim and complete| RD
     FL -->|Read| DB
     FL -->|Cache| RD
 ```
@@ -33,7 +36,7 @@ graph TB
 - **Frontend**: React 18, Redux, React Router
 - **Backend**: Spring Boot 3.2, Java 17, Spring Data JPA, Resilience4j
 - **ML Service**: Python 3.11, Flask, Pandas, Scikit-learn, PuLP
-- **Database**: MySQL 8.0, Flyway migrations
+- **Database**: PostgreSQL, Flyway migrations
 - **Cache**: Redis 7
 - **Containerization**: Docker, Docker Compose
 - **Observability**: Spring Boot Actuator, Prometheus metrics
@@ -53,9 +56,9 @@ graph TB
 git clone https://github.com/Alexander-Rees/FantasyFPL-Model.git
 cd FantasyFPL-Model
 
-# Create .env file (see .env.example)
-cp .env.example .env
-# Edit .env with your database password
+# For a new installation, preserve any existing .env
+cp -n env.example .env
+# Configure PostgreSQL and replace placeholder secrets before starting
 
 # Start all services
 make up
@@ -81,7 +84,26 @@ curl http://localhost:5001/health
 |--------|----------|-------------|
 | POST | `/api/v1/auth/login` | JWT authentication |
 | GET | `/api/v1/players?page=&size=&team=&position=&gw=` | Paginated player list |
-| POST | `/api/v1/team/optimize?userId=&Idempotency-Key=` | AI team optimization |
+
+### Team optimization
+
+Send a bearer token with both requests. The API checks the user ID against
+the signed token. Each submission creates a distinct job.
+
+1. POST `/api/v1/team/optimize?userId=1` with JSON such as
+   `{"budget":100,"freeTransfers":1,"formation":"3-4-3"}`. HTTP 202 returns
+   `jobId` and status `queued`.
+2. GET `/api/v1/jobs/{jobId}` until `succeeded` or `failed`. The response
+   includes the squad in `result` or a message in `error`. Missing, expired
+   and other users' jobs return 404. The UI stops waiting after two minutes.
+
+Compose runs a separate `backend-worker` with no published port. Outside
+Compose the API consumes jobs by default. Use `OPTIMIZE_WORKER_ENABLED=false`
+for an API-only process. Both processes need the same Redis and PostgreSQL.
+
+The [gameweek poller](flask-api/GAMEWEEK_JOBS.md) is opt-in. The signed-in
+`/news` page shows public FPL availability independently of the
+[season article index](llm-service/VECTOR_STORE.md).
 
 ### Monitoring Endpoints
 
@@ -95,29 +117,10 @@ curl http://localhost:5001/health
 
 ## Environment Variables
 
-Create a `.env` file in the root directory:
-
-```bash
-# Database
-DB_NAME=fantasy_soccer
-DB_PASSWORD=your_password
-DB_USER=root
-DB_HOST=mysql
-
-# Redis
-REDIS_HOST=redis
-REDIS_PORT=6379
-REDIS_PASSWORD=
-
-# Security
-INTERNAL_API_TOKEN=your-secure-token
-JWT_SECRET=your-jwt-secret
-
-# Profiles
-SPRING_PROFILES_ACTIVE=docker
-```
-
-See `.env.example` for all available options.
+Use [env.example](env.example) for local configuration. Compose expects an
+external PostgreSQL instance. Set `DB_*` for Python and `SPRING_DATASOURCE_*`
+for Spring to the same database. Set a shared internal token and a random JWT
+secret of at least 32 bytes. Keep credentials in the ignored `.env` file.
 
 ## Development
 

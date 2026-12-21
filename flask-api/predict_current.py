@@ -142,12 +142,12 @@ def write_predictions(updates):
     return count
 
 
-def predict(bootstrap=None, model_base="models"):
+def predict(bootstrap=None, model_base="models", prediction_version=None):
     raw = bootstrap if bootstrap is not None else fetch_bootstrap()
     df = bootstrap_to_score_frame(raw)
     model, team_encoder, position_encoder, paths = load_model_bundle(model_base)
     scored = score_frame(df, model, team_encoder, position_encoder)
-    updates = predicted_points_updates(scored, version=paths["version"])
+    updates = predicted_points_updates(scored, version=prediction_version or paths["version"])
     write_predictions(updates)
     scored["predicted_points"] = [points for points, _, _ in updates]
     scored = scored.sort_values("predicted_points", ascending=False)

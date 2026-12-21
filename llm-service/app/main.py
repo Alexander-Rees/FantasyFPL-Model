@@ -2,9 +2,9 @@
 LLM Service - Main Application
 FastAPI service for FPL AI insights using RAG + Llama 3.1 8B
 """
-from fastapi import FastAPI, HTTPException, Depends, Header
+from fastapi import Query, FastAPI, HTTPException, Depends, Header
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 from app.core.config import settings
 from app.core.rag import get_rag_pipeline
@@ -84,7 +84,7 @@ class UserContext(BaseModel):
 class QueryRequest(BaseModel):
     query: str
     category: Optional[str] = None
-    gameweek: Optional[int] = None
+    gameweek: Optional[int] = Field(None, ge=1, le=38)
     include_sources: bool = True
     user_context: Optional[UserContext] = None
 
@@ -123,11 +123,12 @@ async def query_rag(request: QueryRequest):
 
 
 @app.get("/api/v1/retrieve")
-async def retrieve_only(query: str, top_k: int = 5):
+async def retrieve_only(query: str, top_k: int = 5, gameweek: Optional[int] = Query(None, ge=1, le=38),
+                        category: Optional[str] = None):
     """Retrieve context without LLM generation"""
     try:
         rag = get_rag_pipeline()
-        chunks = rag.retrieve_context(query=query, top_k=top_k)
+        chunks = rag.retrieve_context(query=query, top_k=top_k, gameweek=gameweek, category=category)
         return {
             "query": query,
             "count": len(chunks),

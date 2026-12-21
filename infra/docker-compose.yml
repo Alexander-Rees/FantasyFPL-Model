@@ -32,30 +32,47 @@ services:
     networks: [app-net]
 
   backend-api:
-    build:
+    build: &backend-build
       context: ../backend
       dockerfile: Dockerfile
     environment:
-      SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:postgresql://${DB_HOST:-aws-1-us-east-1.pooler.supabase.com}:5432/${DB_NAME:-postgres}?sslmode=require}
-      SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-${DB_USER:-postgres.brettblayvzvgswearre}}
-      SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:-${DB_PASSWORD}}
-      FLASK_API_URL: http://flask-ml:5001
-      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
-      JWT_SECRET: ${JWT_SECRET:-your-jwt-secret-change-in-production}
-      SPRING_PROFILES_ACTIVE: docker
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      <<: &backend-env
+        SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:postgresql://${DB_HOST:-localhost}:5432/${DB_NAME:-postgres}?sslmode=require}
+        SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-${DB_USER:-postgres}}
+        SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:-${DB_PASSWORD}}
+        FLASK_API_URL: http://flask-ml:5001
+        INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
+        JWT_SECRET: ${JWT_SECRET:-your-jwt-secret-change-in-production}
+        SPRING_PROFILES_ACTIVE: docker
+        REDIS_HOST: redis
+        REDIS_PORT: 6379
+        REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      OPTIMIZE_WORKER_ENABLED: "false"
     depends_on:
       redis:
         condition: service_healthy
     ports:
       - "8081:8081"
-    healthcheck:
+    healthcheck: &backend-health
       test: ["CMD", "wget", "-qO-", "http://localhost:8081/actuator/health"]
       interval: 15s
       timeout: 5s
       retries: 5
+    networks: [app-net]
+
+  # Same artifact, no published HTTP port. Scale independently of the API.
+  backend-worker:
+    build: *backend-build
+    environment:
+      <<: *backend-env
+      OPTIMIZE_WORKER_ENABLED: "true"
+    depends_on:
+      backend-api:
+        condition: service_healthy
+      flask-ml:
+        condition: service_started
+    restart: unless-stopped
+    healthcheck: *backend-health
     networks: [app-net]
 
   flask-ml:
@@ -66,11 +83,13 @@ services:
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
       SECRET_KEY: ${SECRET_KEY:-${JWT_SECRET:-your-jwt-secret-change-in-production}}
       JWT_SECRET: ${JWT_SECRET:-your-jwt-secret-change-in-production}
-      DB_HOST: ${DB_HOST:-aws-1-us-east-1.pooler.supabase.com}
-      DB_USER: ${DB_USER:-postgres.brettblayvzvgswearre}
+      DB_HOST: ${DB_HOST:-localhost}
+      DB_USER: ${DB_USER:-postgres}
       DB_PASSWORD: ${DB_PASSWORD}
       DB_NAME: ${DB_NAME:-postgres}
       DB_PORT: ${DB_PORT:-5432}
+      FPL_SEASON: ${FPL_SEASON:-2026-27}
+      MODEL_VERSION: ${MODEL_VERSION:-2026-27-v1}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
@@ -92,6 +111,7 @@ services:
       dockerfile: Dockerfile
     environment:
       - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:-dev-internal-token}
+      - FPL_SEASON=${FPL_SEASON:-2026-27}
       - VECTOR_DB_PATH=/app/data/vector_db
       - SCRAPED_DATA_PATH=/app/scraper/data/raw/scraped
       - LLM_API_PROVIDER=${LLM_API_PROVIDER:-}

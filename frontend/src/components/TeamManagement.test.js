@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router-dom';
 import { createStore } from 'redux';
@@ -32,52 +32,85 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  jest.useRealTimers();
   jest.resetAllMocks();
   localStorage.clear();
 });
 
-test('optimize button is not shown until team data exists', async () => {
-  renderTeam();
-  await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+test('empty teams show the import form without an optimize button', async () => {
+  await act(async () => { renderTeam(); });
+  expect(screen.getByText(/import your fpl team/i)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /optimize team/i })).not.toBeInTheDocument();
 });
 
-test('optimize requires imported team and surfaces error when clicked without data', async () => {
-  // Force empty team then navigate to optimized tab is unreachable without team;
-  // instead assert import CTA is present and optimize is absent.
-  renderTeam();
-  await waitFor(() => {
-    expect(screen.getByText(/import your fpl team/i)).toBeInTheDocument();
-  });
-  expect(screen.queryByRole('button', { name: /optimize team/i })).not.toBeInTheDocument();
+const ok = body => ({ ok: true, json: async () => body });
+
+async function startJob() {
+  jest.useFakeTimers();
+  global.fetch
+    .mockResolvedValueOnce(ok([{ id: 1, name: 'Salah', position: 'MID', team: 'LIV', value: 12.5 }]))
+    .mockResolvedValueOnce(ok({ jobId: 'job-one', status: 'queued' }));
+  const view = renderTeam();
+  const button = await screen.findByRole('button', { name: /optimize team/i });
+  await act(async () => { fireEvent.click(button); });
+  expect(button).toBeDisabled();
+  expect(screen.getByRole('status')).toHaveTextContent(/queued/i);
+  return view;
+}
+
+async function tick(ms) {
+  await act(async () => { jest.advanceTimersByTime(ms); });
+}
+
+test('polls with authentication and opens the completed lineup', async () => {
+  await startJob();
+  global.fetch
+    .mockResolvedValueOnce(ok({ status: 'running' }))
+    .mockResolvedValueOnce(ok({ status: 'succeeded', result: {
+      totalPoints: 75, optimalTeam: [{ id: 7, name: 'Palmer', predictedPoints: 8.5 }]
+    } }));
+  await tick(1000);
+  expect(screen.getByRole('status')).toHaveTextContent(/calculating/i);
+  expect(global.fetch).toHaveBeenLastCalledWith(expect.stringMatching(/\/api\/v1\/jobs\/job-one$/),
+    expect.objectContaining({ headers: { Authorization: 'Bearer test-token' } }));
+  await tick(1000);
+  expect(screen.getByText('Palmer')).toBeInTheDocument();
+  expect(screen.getByText('75 pts')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /optimize team/i })).toBeEnabled();
 });
 
-test('optimize button disables while request is in flight', async () => {
-  let resolveOptimize;
-  global.fetch = jest
-    .fn()
-    .mockResolvedValueOnce({
-      ok: true,
-      json: async () => [{ id: 1, name: 'Salah', position: 'MID', team: 'LIV', value: 12.5 }],
-    })
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveOptimize = resolve;
-        })
-    );
+test('failed jobs show a retryable error on the original tab', async () => {
+  await startJob();
+  global.fetch.mockResolvedValueOnce(ok({ status: 'failed', error: 'Solver unavailable' }));
+  await tick(1000);
+  expect(screen.getByRole('alert')).toHaveTextContent('Solver unavailable');
+  expect(screen.getByRole('button', { name: /optimize team/i })).toBeEnabled();
+});
 
-  renderTeam();
-  await waitFor(() => screen.getByRole('button', { name: /optimize team/i }));
+test('unmount cancels polling', async () => {
+  const view = await startJob();
+  view.unmount();
+  await tick(120000);
+  expect(global.fetch).toHaveBeenCalledTimes(2);
+});
 
-  const button = screen.getByRole('button', { name: /optimize team/i });
-  fireEvent.click(button);
+test('deadline aborts even a stalled status request', async () => {
+  await startJob();
+  global.fetch.mockImplementationOnce(() => new Promise(() => {}));
+  await tick(1000);
+  await tick(119000);
+  expect(global.fetch.mock.calls[2][1].signal.aborted).toBe(true);
+  expect(screen.getByRole('alert')).toHaveTextContent(/timed out/i);
+  expect(screen.getByRole('button', { name: /optimize team/i })).toBeEnabled();
+});
 
-  await waitFor(() => expect(button).toBeDisabled());
-  expect(button).toHaveTextContent(/optimizing/i);
-
-  resolveOptimize({
-    ok: true,
-    json: async () => ({ optimal_team: [], formation: '3-4-3' }),
-  });
+test('polling slows down after ten seconds', async () => {
+  await startJob();
+  global.fetch.mockResolvedValue(ok({ status: 'running' }));
+  for (let i = 0; i < 10; i++) await tick(1000);
+  expect(global.fetch).toHaveBeenCalledTimes(12);
+  await tick(1000);
+  expect(global.fetch).toHaveBeenCalledTimes(12);
+  await tick(1000);
+  expect(global.fetch).toHaveBeenCalledTimes(13);
 });

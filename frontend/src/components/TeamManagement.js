@@ -1,8 +1,25 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { logoutUser } from '../actions/authActions';
+import { Link } from 'react-router-dom';
 import RAGChat from './RAGChat';
 import './TeamManagement.css';
+
+const API = (process.env.REACT_APP_API_BASE_URL || 'http://localhost:8081').replace(/\/$/, '') + '/api/v1';
+
+function waitForPoll(delay, signal) {
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(new Error('Polling cancelled'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }, delay);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
 
 const TeamManagement = () => {
   const [fplEntryId, setFplEntryId] = useState('');
@@ -12,7 +29,9 @@ const TeamManagement = () => {
   const [loading, setLoading] = useState(false);
 
   // Optimization states
-  const [isOptimizing, setIsOptimizing] = useState(false);
+  const optimization = useRef(null);
+  const [jobStatus, setJobStatus] = useState('');
+  const isOptimizing = Boolean(jobStatus);
   const [optimizationResult, setOptimizationResult] = useState(null);
   const [optimizationError, setOptimizationError] = useState('');
   const [optimizationSettings, setOptimizationSettings] = useState({
@@ -36,7 +55,7 @@ const TeamManagement = () => {
       setLoading(true);
       const token = localStorage.getItem('token');
       console.log('Fetching team data for user ID:', user.id);
-      const response = await fetch(`http://localhost:8081/api/v1/team/players?userId=${user.id}`, {
+      const response = await fetch(`${API}/team/players?userId=${user.id}`, {
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'
@@ -78,7 +97,7 @@ const TeamManagement = () => {
       const token = localStorage.getItem('token');
       console.log('Importing team for user ID:', user.id);
       console.log('User object:', user);
-      const response = await fetch(`http://localhost:8081/api/v1/team/import/fpl-entry?userId=${user.id}`, {
+      const response = await fetch(`${API}/team/import/fpl-entry?userId=${user.id}`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -117,40 +136,70 @@ const TeamManagement = () => {
     }
   };
 
-  const handleOptimizeTeam = async () => {
-    if (!teamData || teamData.length === 0) {
-      setOptimizationError('Please import your team first before optimizing');
-      return;
-    }
+  useEffect(() => {
+    setJobStatus('');
+    setOptimizationError('');
+    setOptimizationResult(null);
+    return () => {
+      optimization.current?.abort();
+      optimization.current = null;
+    };
+  }, [user?.id, isAuthenticated]);
 
-    setIsOptimizing(true);
+  const handleOptimizeTeam = async () => {
+    if (optimization.current || !teamData?.length) return;
+    const controller = new AbortController();
+    optimization.current = controller;
+    const { signal } = controller;
+    const started = Date.now();
+    const timeout = setTimeout(() => {
+      controller.abort();
+      optimization.current = null;
+      setJobStatus('');
+      setOptimizationError('Optimization timed out after two minutes. Please try again.');
+    }, 120000);
+    signal.addEventListener('abort', () => clearTimeout(timeout), { once: true });
+    setJobStatus('Submitting request…');
     setOptimizationError('');
     setOptimizationResult(null);
 
     try {
-      const token = localStorage.getItem('token');
-      const response = await fetch(`http://localhost:8081/api/v1/team/optimize?userId=${user.id}`, {
+      const headers = { Authorization: `Bearer ${localStorage.getItem('token')}` };
+      const response = await fetch(`${API}/team/optimize?userId=${user.id}`, {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(optimizationSettings)
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify(optimizationSettings),
+        signal
       });
-
-      if (response.ok) {
-        const data = await response.json();
-        setOptimizationResult(data);
-        console.log('Optimization result:', data);
-      } else {
-        const errorData = await response.json();
-        setOptimizationError(`Optimization failed: ${errorData.message || 'Unknown error'}`);
+      if (!response.ok) throw new Error(`Could not start optimization (HTTP ${response.status}).`);
+      let job = await response.json();
+      const jobId = job.jobId;
+      if (!jobId) throw new Error('Missing optimization job ID.');
+      while (!signal.aborted && ['queued', 'running'].includes(job.status)) {
+        setJobStatus(job.status === 'queued' ? 'Queued for optimization…' : 'Calculating your lineup…');
+        const elapsed = Date.now() - started;
+        await waitForPoll(elapsed < 10000 ? 1000 : elapsed < 30000 ? 2000 : 5000, signal);
+        const status = await fetch(`${API}/jobs/${encodeURIComponent(jobId)}`, {
+          headers, signal, cache: 'no-store'
+        });
+        if (status.status === 404) throw new Error('Job unavailable or expired. Please try again.');
+        if (!status.ok) throw new Error(`Could not check optimization (HTTP ${status.status}).`);
+        job = await status.json();
       }
+      if (signal.aborted) return;
+      if (job.status !== 'succeeded' || !job.result) {
+        throw new Error(job.error || 'No lineup was returned. Please try again.');
+      }
+      setOptimizationResult(job.result);
+      setActiveTab('optimized');
     } catch (error) {
-      console.error('Optimization error:', error);
-      setOptimizationError(`Optimization failed: ${error.message}`);
+      if (!signal.aborted) setOptimizationError(`Optimization failed: ${error.message}`);
     } finally {
-      setIsOptimizing(false);
+      clearTimeout(timeout);
+      if (optimization.current === controller) {
+        optimization.current = null;
+        setJobStatus('');
+      }
     }
   };
 
@@ -175,6 +224,7 @@ const TeamManagement = () => {
         <div className="user-info">
           <h2>Welcome, {user.name || 'User'}</h2>
         </div>
+        <Link className="logout-btn" to="/news">FPL News</Link>
         <button className="logout-btn" onClick={handleLogout}>
           Logout
         </button>
@@ -247,6 +297,9 @@ const TeamManagement = () => {
               </button>
             </div>
 
+            {jobStatus && <p role="status">{jobStatus}</p>}
+            {optimizationError && <div role="alert" className="optimization-error">{optimizationError}</div>}
+
             {/* My Team Tab */}
             {activeTab === 'myTeam' && (
               <div className="tab-content">
@@ -311,6 +364,7 @@ const TeamManagement = () => {
                       <input
                         type="number"
                         id="budget"
+                        disabled={isOptimizing}
                         value={optimizationSettings.budget}
                         onChange={(e) => setOptimizationSettings({
                           ...optimizationSettings,
@@ -326,6 +380,7 @@ const TeamManagement = () => {
                       <input
                         type="number"
                         id="freeTransfers"
+                        disabled={isOptimizing}
                         value={optimizationSettings.freeTransfers}
                         onChange={(e) => setOptimizationSettings({
                           ...optimizationSettings,
@@ -339,6 +394,7 @@ const TeamManagement = () => {
                       <label htmlFor="formation">Formation:</label>
                       <select
                         id="formation"
+                        disabled={isOptimizing}
                         value={optimizationSettings.formation}
                         onChange={(e) => setOptimizationSettings({
                           ...optimizationSettings,
@@ -361,14 +417,6 @@ const TeamManagement = () => {
                     {isOptimizing ? 'Optimizing...' : 'Optimize Team'}
                   </button>
                 </div>
-
-                {/* Optimization Error */}
-                {optimizationError && (
-                  <div className="optimization-error">
-                    <h4>Optimization Error</h4>
-                    <p>{optimizationError}</p>
-                  </div>
-                )}
 
                 {/* Optimization Results */}
                 {optimizationResult && (

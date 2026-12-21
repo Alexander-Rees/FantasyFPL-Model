@@ -3,16 +3,16 @@ package com.example.demo.controller;
 import com.example.demo.dto.CreateTeamDTO;
 import com.example.demo.dto.FplImportRequestDTO;
 import com.example.demo.dto.OptimizeRequestDTO;
-import com.example.demo.dto.OptimizeResponseDTO;
+import org.springframework.security.core.Authentication;
 import com.example.demo.dto.PlayerDTO;
-import com.example.demo.model.Player;
+
 import com.example.demo.model.Team;
 import com.example.demo.service.FplImportService;
-import com.example.demo.service.TeamOptimizationService;
+import com.example.demo.service.JobService;
 import com.example.demo.service.TeamService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -20,7 +20,6 @@ import org.springframework.web.bind.annotation.*;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequestMapping("/api/v1/team")
@@ -33,12 +32,7 @@ public class TeamController {
     private FplImportService fplImportService;
     
     @Autowired
-    private TeamOptimizationService teamOptimizationService;
-
-    @Autowired(required = false)
-    private StringRedisTemplate redisTemplate;
-
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private JobService jobs;
 
     @GetMapping
     public Team getTeam(@RequestParam Long userId) {
@@ -104,46 +98,25 @@ public class TeamController {
         }
     }
     
-    // Team optimization endpoint
     @PostMapping("/optimize")
-    public ResponseEntity<OptimizeResponseDTO> optimizeTeam(@RequestParam Long userId,
-                                                            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
-                                                            @RequestBody OptimizeRequestDTO request) {
+    public ResponseEntity<?> optimizeTeam(@RequestParam Long userId,
+                                          @RequestBody OptimizeRequestDTO request,
+                                          Authentication auth) {
+        if (!userId.equals(auth.getDetails()) ||
+                (request.getUserId() != null && !userId.equals(request.getUserId()))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        if (request.getBudget() != null && (!Double.isFinite(request.getBudget()) || request.getBudget() < 0)) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Invalid budget"));
+        }
         try {
-            // Idempotency check
-            if (idempotencyKey != null && !idempotencyKey.isEmpty() && redisTemplate != null) {
-                String cacheKey = "idempotency:" + idempotencyKey;
-                String cachedResponse = redisTemplate.opsForValue().get(cacheKey);
-                if (cachedResponse != null) {
-                    System.out.println("Idempotency key hit: " + idempotencyKey);
-                    OptimizeResponseDTO response = objectMapper.readValue(cachedResponse, OptimizeResponseDTO.class);
-                    return ResponseEntity.ok(response);
-                }
-            }
-
-            System.out.println("Optimization request received for user: " + userId);
-            OptimizeResponseDTO response = teamOptimizationService.optimizeTeam(userId, request);
-            System.out.println("Optimization completed successfully");
-
-            // Cache response with idempotency key (5 minute TTL)
-            if (idempotencyKey != null && !idempotencyKey.isEmpty() && redisTemplate != null) {
-                try {
-                    String cacheKey = "idempotency:" + idempotencyKey;
-                    String responseJson = objectMapper.writeValueAsString(response);
-                    redisTemplate.opsForValue().set(cacheKey, responseJson, 5, TimeUnit.MINUTES);
-                } catch (Exception e) {
-                    System.err.println("Failed to cache idempotency response: " + e.getMessage());
-                }
-            }
-
-            return ResponseEntity.ok(response);
-        } catch (Exception e) {
-            System.err.println("Optimization error: " + e.getMessage());
-            e.printStackTrace();
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(null);
+            return ResponseEntity.accepted().body(Map.of("jobId", jobs.enqueue(userId, request), "status", "queued"));
+        } catch (DataAccessException unavailable) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("message", "Optimization queue unavailable. Please try again."));
         }
     }
-    
+
     // Simple test endpoint
     @GetMapping("/test")
     public ResponseEntity<String> test() {

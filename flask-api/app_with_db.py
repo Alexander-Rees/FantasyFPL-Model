@@ -586,37 +586,46 @@ def get_predictions():
         logger.error(f"Error in get_predictions: {e}")
         return jsonify({'error': str(e)}), 500
 
+def normalize_player(player):
+    """Spring serializes player DTOs in camelCase; solver fields use snake_case."""
+    row = dict(player)
+    for source, target in (
+        ("fplId", "fpl_id"), ("totalPoints", "total_points"),
+        ("weeklyPoints", "weekly_points"), ("predictedPoints", "predicted_points"),
+        ("predictedPointsVersion", "predicted_points_version"),
+    ):
+        if source in row:
+            row.setdefault(target, row[source])
+    return row
+
+
+def optimization_cache_key(data, current_user_id):
+    # Include costs and predictions too: a weekly retrain can reuse a model version.
+    owner = current_user_id if current_user_id is not None else data.get("user_id")
+    if owner is None or not data.get("players"):
+        return None
+    payload = {**data, "user_id": owner}
+    for field in ("players", "current_team"):
+        payload[field] = sorted(data.get(field) or [], key=lambda player: player["id"])
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return "optimization:v2:" + hashlib.sha256(encoded).hexdigest()
+
+
 @app.route('/api/optimize', methods=['POST'])
 @internal_or_token_required
 def optimize_team(current_user_id):
     """Optimize team using ML predictions and constraints"""
     try:
-        if not ml_model:
-            return jsonify({'error': 'ML model not loaded'}), 500
-        
         data = request.get_json()
         budget = data.get('budget', 100.0)
         free_transfers = data.get('free_transfers', 1)
         formation = data.get('formation', '3-4-3')
         provided_players = data.get('players', [])
-        current_team = data.get('current_team', [])
+        current_team = [normalize_player(p) for p in data.get('current_team') or []]
         locked_players = data.get('locked_players', [])
         avoid_players = data.get('avoid_players', [])
-        
-        # Generate cache key
-        cache_key_data = json.dumps({
-            'budget': budget,
-            'free_transfers': free_transfers,
-            'formation': formation,
-            'locked_players': sorted(locked_players) if locked_players else [],
-            'avoid_players': sorted(avoid_players) if avoid_players else [],
-            'player_count': len(provided_players) if provided_players else 0
-        }, sort_keys=True)
-        cache_key_hash = hashlib.md5(cache_key_data.encode()).hexdigest()
-        cache_key = f"optimization:{cache_key_hash}"
-        
-        # Try cache first
-        redis_client = get_redis_client()
+        cache_key = optimization_cache_key(data, current_user_id)
+        redis_client = get_redis_client() if cache_key else None
         if redis_client:
             try:
                 cached = redis_client.get(cache_key)
@@ -630,20 +639,13 @@ def optimize_team(current_user_id):
         
         # Get player data - either use provided players or fetch from FPL API
         if provided_players:
-            # Use provided players from Spring Boot
-            players_data = provided_players
-            # Need to get ML predictions for these players
-            # For now, use total_points as predicted_points if not available
-            for player in players_data:
-                if 'predicted_points' not in player:
-                    player['predicted_points'] = player.get('total_points', 0)
+            players_data = [normalize_player(p) for p in provided_players]
         else:
-            # Fetch from FPL API and get predictions
-            predictions_response = get_predictions()
-            if predictions_response[1] != 200:
-                return predictions_response
-            players_data = predictions_response[0].json['players']
-        
+            response = app.make_response(get_predictions())
+            if response.status_code != 200:
+                return response
+            players_data = response.get_json()['players']
+
         result = optimize_squad(
             players_data=players_data,
             budget=budget,

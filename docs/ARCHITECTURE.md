@@ -2,7 +2,7 @@
 
 ## Overview
 
-A production-ready microservices architecture for Fantasy Premier League team optimization with ML-powered recommendations.
+A microservices architecture for Fantasy Premier League team optimization with ML-powered recommendations.
 
 ## System Components
 
@@ -11,26 +11,26 @@ A production-ready microservices architecture for Fantasy Premier League team op
 1. **backend-api** (Spring Boot 3.2, Java 17)
    - Port: 8081
    - Responsibilities: User authentication, team management, player data, optimization orchestration
-   - Database: MySQL (via JPA/Hibernate)
+   - Database: PostgreSQL (via JPA/Hibernate)
    - Cache: Redis
 
 2. **flask-ml** (Python 3.11, Flask)
    - Port: 5001
    - Responsibilities: ML model inference, optimization algorithms
-   - Database: MySQL (read-only)
+   - Database: PostgreSQL (ingestion and scoring)
    - Cache: Redis
 
 3. **frontend** (React, Node 20)
    - Port: 3000 (dev) / 80 (docker)
    - Responsibilities: User interface, team visualization
 
-4. **mysql** (MySQL 8.0)
-   - Port: 3306
+4. **PostgreSQL** (external in Compose)
+   - Default port: 5432
    - Single source of truth for users, teams, players
 
 5. **redis** (Redis 7-alpine)
    - Port: 6379
-   - Caching layer, idempotency storage
+   - Optimization queue, job states and cached results
 
 ## API Contracts
 
@@ -43,41 +43,28 @@ All public APIs use `/api/v1/*` prefix. Legacy endpoints (`/api/*`) are deprecat
 **Public:**
 - `POST /api/v1/auth/login` - JWT authentication
 - `GET /api/v1/players?page=&size=&team=&position=&gw=` - Paginated player list
-- `POST /api/v1/team/optimize?userId=&Idempotency-Key=` - Team optimization
 
-**Internal (backend-api → flask-ml):**
-- `POST http://flask-ml:5001/_ml/optimize` - ML optimization (requires `X-Internal-Token`)
+**Authenticated**
+- `POST /api/v1/team/optimize?userId=1` returns a queued job and HTTP 202
+- `GET /api/v1/jobs/{jobId}` returns job status and result to its owner
+
+**Internal (backend-worker → flask-ml):**
+- `POST http://flask-ml:5001/api/optimize` - ML optimization (requires `X-Internal-Token`)
 
 **Monitoring:**
 - Backend: `/actuator/health`, `/actuator/metrics`, `/actuator/prometheus`
 - Flask: `/health`, `/metrics`
 
-## Request Flow
+## Request flow
 
-```
-1. User → Frontend → backend-api (/api/v1/team/optimize)
-2. backend-api → flask-ml (/_ml/optimize) with X-Internal-Token
-3. flask-ml → Redis (check cache)
-4. flask-ml → MySQL (if cache miss, read player data)
-5. flask-ml → ML Model → optimization result
-6. flask-ml → Redis (cache result)
-7. flask-ml → backend-api (return JSON)
-8. backend-api → Redis (idempotency check if Idempotency-Key provided)
-9. backend-api → Frontend (return OptimizeResponseDTO)
-```
+1. Spring validates the JWT owner and atomically stores a Redis job hash and queues its ID.
+2. A worker claims a queued ID, reads the squad and player predictions from PostgreSQL and calls Flask.
+3. Flask checks a 30-minute cache keyed by owner and optimization inputs including player predictions.
+4. The worker records the result or a failure. The client polls with increasing intervals.
+5. A polling worker marks abandoned jobs failed after 110 seconds. Queued jobs survive worker downtime until their 90-minute expiry. Completed jobs expire after 90 minutes.
 
-## Caching Strategy
-
-### Cache Keys & TTLs
-
-- `players:all` - TTL 300s (5 min) - All player list
-- `optimization:<hash>` - TTL 1800s (30 min) - Optimization results
-- `idempotency:<key>` - TTL 300s (5 min) - Idempotency responses
-
-### Cache Invalidation
-
-- Manual eviction via `@CacheEvict` on data updates
-- Automatic expiration via TTLs
+Compose uses separate API and worker processes built from the same Spring application.
+Local Spring runs consume jobs by default. The Redis Lua scripts target a standalone Redis instance.
 
 ## Resilience Patterns
 
@@ -86,7 +73,7 @@ All public APIs use `/api/v1/*` prefix. Legacy endpoints (`/api/*`) are deprecat
 - **Name**: `flaskMl`
 - **Failure Threshold**: 50% over 10 requests
 - **Wait Duration**: 30s
-- **Fallback**: Returns to `createFallbackOptimization` method
+- **Fallback**: The worker records a failed job when the optimizer is unavailable
 
 ### Retry
 

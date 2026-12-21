@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     
     # Vector Store
     VECTOR_DB_PATH: str = "data/vector_db"
+    FPL_SEASON: str = "2026-27"
     COLLECTION_NAME: str = "fpl_articles"
     
     # RAG Settings

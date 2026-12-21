@@ -2,9 +2,13 @@ package com.example.demo.repository;
 
 import com.example.demo.model.Team;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.stereotype.Repository;
 
 @Repository
 public interface TeamRepository extends JpaRepository<Team, Long> {
     Team findByUserId(Long userId);
+
+    @EntityGraph(attributePaths = "players")
+    Team findWithPlayersByUserId(Long userId);
 }
