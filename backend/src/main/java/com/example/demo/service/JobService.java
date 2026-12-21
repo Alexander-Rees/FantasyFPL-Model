@@ -1,5 +1,6 @@
 package com.example.demo.service;
 
+import org.springframework.context.annotation.Profile;
 import com.example.demo.dto.OptimizeRequestDTO;
 import com.example.demo.dto.OptimizeResponseDTO;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -16,6 +17,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Service
+@Profile("!hosted")
 public class JobService {
     private static final String QUEUE = "jobs:optimize";
     private static final String RUNNING = "jobs:optimize:running";

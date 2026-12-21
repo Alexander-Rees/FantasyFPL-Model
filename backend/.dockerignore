@@ -6,3 +6,7 @@ HELP.md
 .git
 .gitignore
 .env
+.env.*
+**/.env
+**/.env.*
+*.log

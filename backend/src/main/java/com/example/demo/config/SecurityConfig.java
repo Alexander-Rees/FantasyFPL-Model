@@ -1,6 +1,7 @@
 // src/main/java/com/example/demo/config/SecurityConfig.java
 package com.example.demo.config;
 
+import org.springframework.context.annotation.Profile;
 import com.example.demo.util.JwtUtil;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,6 +25,7 @@ import java.util.Arrays;
 
 @Configuration
 @EnableWebSecurity
+@Profile("!hosted")
 public class SecurityConfig {
 
     private final JwtUtil jwtUtil;

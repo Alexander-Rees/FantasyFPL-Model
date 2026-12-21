@@ -1,7 +1,9 @@
 import axios from 'axios';
 import { registerSuccess, registerFail, loginSuccess, loginFail, logout } from '../reducers/authReducer';
 
-axios.defaults.baseURL = 'http://localhost:8081';
+import { apiOrigin } from "../origins";
+
+axios.defaults.baseURL = apiOrigin;
 
 export const registerUser = (userData) => async (dispatch) => {
   try {

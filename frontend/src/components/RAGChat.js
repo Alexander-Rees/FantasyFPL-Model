@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import axios from "axios";
 import "./RAGChat.css";
 
-const llmApiUrl = (process.env.REACT_APP_LLM_API_URL || "http://localhost:5002").replace(/\/$/, "");
+import { assistantOrigin as llmApiUrl } from "../origins";
 
 async function askAgent(query, signal) {
   const token = localStorage.getItem("token");

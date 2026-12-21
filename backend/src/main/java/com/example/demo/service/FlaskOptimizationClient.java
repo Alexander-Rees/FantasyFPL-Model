@@ -1,5 +1,6 @@
 package com.example.demo.service;
 
+import org.springframework.context.annotation.Profile;
 import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
@@ -14,6 +15,7 @@ import java.time.Duration;
 import java.util.Map;
 
 @Service
+@Profile("!hosted")
 public class FlaskOptimizationClient {
     private final RestTemplate rest;
     private final String url;

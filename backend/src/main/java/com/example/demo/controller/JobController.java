@@ -1,5 +1,6 @@
 package com.example.demo.controller;
 
+import org.springframework.context.annotation.Profile;
 import com.example.demo.service.JobService;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.UUID;
 
 @RestController
+@Profile("!hosted")
 public class JobController {
     private final JobService jobs;
 

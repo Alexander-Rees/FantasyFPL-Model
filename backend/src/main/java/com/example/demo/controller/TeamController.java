@@ -1,5 +1,6 @@
 package com.example.demo.controller;
 
+import org.springframework.context.annotation.Profile;
 import com.example.demo.dto.CreateTeamDTO;
 import com.example.demo.dto.FplImportRequestDTO;
 import com.example.demo.dto.OptimizeRequestDTO;
@@ -24,6 +25,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/team")
+@Profile("!hosted")
 public class TeamController {
 
     @Autowired
