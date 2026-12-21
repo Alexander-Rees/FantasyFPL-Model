@@ -2,12 +2,11 @@
 Document Ingestion - Load scraped articles into vector store
 """
 from pathlib import Path
-from app.models.vector_store import get_vector_store
-from app.core.config import settings
+from app.core.corpus import collection_name
 import logging
-import re
+from datetime import datetime
 import hashlib
-import uuid
+
 
 logger = logging.getLogger(__name__)
 
@@ -57,9 +56,13 @@ def chunk_text(text: str, chunk_size: int = None, overlap: int = None) -> list[s
     Returns:
         List of text chunks
     """
-    chunk_size = chunk_size or settings.CHUNK_SIZE
-    overlap = overlap or settings.CHUNK_OVERLAP
-    
+    if chunk_size is None or overlap is None:
+        from app.core.config import settings
+        chunk_size = settings.CHUNK_SIZE if chunk_size is None else chunk_size
+        overlap = settings.CHUNK_OVERLAP if overlap is None else overlap
+    if not 0 <= overlap < chunk_size:
+        raise ValueError("Expected 0 <= overlap < chunk size")
+
     # Split into words
     words = text.split()
     
@@ -73,160 +76,74 @@ def chunk_text(text: str, chunk_size: int = None, overlap: int = None) -> list[s
         end = start + chunk_size
         chunk = ' '.join(words[start:end])
         chunks.append(chunk)
+        if end >= len(words):
+            break
         start = end - overlap
     
     return chunks
 
 
-def ingest_scraped_articles(reset: bool = False) -> int:
-    """
-    Ingest all scraped articles into vector store
-    
-    Args:
-        reset: Whether to reset vector store before ingesting
-        
-    Returns:
-        Number of documents ingested
-    """
-    logger.info("Starting article ingestion...")
-    
-    # Get vector store
-    vector_store = get_vector_store()
-    vector_store.initialize()
-    
-    if reset:
-        vector_store.reset()
-    
-    # Find all markdown files
-    scraped_path = Path(settings.SCRAPED_DATA_PATH)
-    if not scraped_path.exists():
-        logger.error(f"Scraped data path not found: {scraped_path}")
-        return 0
-    
-    markdown_files = list(scraped_path.rglob("*.md"))
-    logger.info(f"Found {len(markdown_files)} markdown files")
-    
-    documents = []
-    metadatas = []
-    ids = []
-    
-    for md_file in markdown_files:
-        try:
-            # Read file
-            content = md_file.read_text(encoding='utf-8')
-            
-            # Parse frontmatter
-            metadata, body = parse_markdown_frontmatter(content)
-            
-            # Skip if too short
-            if len(body) < 100:
-                continue
-            
-            # Chunk the content
-            chunks = chunk_text(body)
-            
-            for i, chunk in enumerate(chunks):
-                # Generate unique IDs for each document to avoid duplicates
-                chunk_id = str(uuid.uuid4())
-                
-                # Prepare metadata
-                chunk_metadata = {
-                    "source": metadata.get("source", "Unknown"),
-                    "title": metadata.get("title", md_file.stem),
-                    "category": metadata.get("category", "general"),
-                    "gameweek": int(metadata.get("gameweek", 0)),
-                    "url": metadata.get("url", ""),
-                    "file_path": str(md_file.relative_to(scraped_path)),
-                    "chunk_index": i,
-                    "total_chunks": len(chunks)
-                }
-                
-                documents.append(chunk)
-                metadatas.append(chunk_metadata)
-                ids.append(chunk_id)
-        
-        except Exception as e:
-            logger.warning(f"Failed to process {md_file}: {e}")
+def article_chunks(root, season, gameweek, chunk_size, overlap):
+    """Read only explicitly season-stamped documents. Legacy files stay untouched."""
+    collection_name("fpl_articles", season)
+    season_dir = Path(root) / season
+    files = season_dir.glob("gw*/*.md") if gameweek is None else (season_dir / f"gw{gameweek}").glob("*.md")
+    for path in sorted(files):
+        metadata, body = parse_markdown_frontmatter(path.read_text(encoding="utf-8"))
+        if metadata.get("season") != season or len(body) < 100:
             continue
-    
-    # Add to vector store
-    if documents:
-        logger.info(f"Ingesting {len(documents)} document chunks...")
-        vector_store.add_documents(documents, metadatas, ids)
-        logger.info(f"✅ Ingestion complete! Total documents: {vector_store.get_count()}")
-    else:
-        logger.warning("No documents to ingest")
-    
-    return len(documents)
+        try:
+            gw = int(metadata["gameweek"])
+            if not 1 <= gw <= 38 or path.parent.name != f"gw{gw}":
+                raise ValueError("Gameweek mismatch")
+            datetime.fromisoformat(metadata["scraped_at"].replace("Z", "+00:00"))
+            if not all(metadata.get(k) for k in ("url", "source", "title", "category")):
+                raise ValueError("Missing source fields")
+        except (ValueError, KeyError) as exc:
+            logger.warning("Skipping %s: %s", path, exc)
+            continue
+        chunks = chunk_text(body, chunk_size, overlap)
+        for index, text in enumerate(chunks):
+            key = f"{season}:{gw}:{metadata['url']}:{index}"
+            yield hashlib.sha256(key.encode()).hexdigest(), text, {
+                **metadata, "gameweek": gw, "file_path": str(path.relative_to(root)),
+                "chunk_index": index, "total_chunks": len(chunks),
+            }
+
+
+def ingest_scraped_articles(reset=False, gameweek=None):
+    from app.core.config import settings
+    from app.models.vector_store import get_vector_store
+
+    rows = {key: (text, meta) for key, text, meta in article_chunks(
+        settings.SCRAPED_DATA_PATH, settings.FPL_SEASON, gameweek,
+        settings.CHUNK_SIZE, settings.CHUNK_OVERLAP,
+    )}
+    if not rows:
+        logger.warning("No eligible articles found for %s", settings.FPL_SEASON)
+        return 0
+    store = get_vector_store()
+    store.initialize()
+    if reset:
+        if gameweek is not None:
+            raise ValueError("Cannot reset the season from a single gameweek")
+        store.reset()
+    documents, metadata = zip(*rows.values())
+    store.add_documents(list(documents), list(metadata), list(rows))
+    return len(rows)
 
 
 def ingest_gameweek_articles(gameweek: int) -> int:
-    """
-    Ingest articles for a specific gameweek
-    
-    Args:
-        gameweek: Gameweek number
-        
-    Returns:
-        Number of documents ingested
-    """
-    logger.info(f"Ingesting articles for GW{gameweek}...")
-    
-    # Get vector store
-    vector_store = get_vector_store()
-    vector_store.initialize()
-    
-    # Find gameweek directory
-    scraped_path = Path(settings.SCRAPED_DATA_PATH)
-    gw_path = scraped_path / f"gw{gameweek}"
-    
-    if not gw_path.exists():
-        logger.error(f"Gameweek directory not found: {gw_path}")
-        return 0
-    
-    markdown_files = list(gw_path.glob("*.md"))
-    logger.info(f"Found {len(markdown_files)} files for GW{gameweek}")
-    
-    documents = []
-    metadatas = []
-    ids = []
-    
-    for md_file in markdown_files:
-        try:
-            content = md_file.read_text(encoding='utf-8')
-            metadata, body = parse_markdown_frontmatter(content)
-            
-            if len(body) < 100:
-                continue
-            
-            chunks = chunk_text(body)
-            
-            for i, chunk in enumerate(chunks):
-                chunk_id = hashlib.md5(
-                    f"{md_file.stem}_{i}".encode()
-                ).hexdigest()
-                
-                chunk_metadata = {
-                    "source": metadata.get("source", "Unknown"),
-                    "title": metadata.get("title", md_file.stem),
-                    "category": metadata.get("category", "general"),
-                    "gameweek": gameweek,
-                    "url": metadata.get("url", ""),
-                    "file_path": str(md_file.relative_to(scraped_path)),
-                    "chunk_index": i,
-                    "total_chunks": len(chunks)
-                }
-                
-                documents.append(chunk)
-                metadatas.append(chunk_metadata)
-                ids.append(chunk_id)
-        
-        except Exception as e:
-            logger.warning(f"Failed to process {md_file}: {e}")
-            continue
-    
-    if documents:
-        vector_store.add_documents(documents, metadatas, ids)
-        logger.info(f"✅ Ingested {len(documents)} chunks for GW{gameweek}")
-    
-    return len(documents)
+    return ingest_scraped_articles(gameweek=gameweek)
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Upsert current season articles")
+    parser.add_argument("--gameweek", type=int, choices=range(1, 39))
+    args = parser.parse_args()
+    count = ingest_scraped_articles(gameweek=args.gameweek)
+    if not count:
+        raise SystemExit("No eligible articles found")
+    print(f"Indexed {count} chunks")

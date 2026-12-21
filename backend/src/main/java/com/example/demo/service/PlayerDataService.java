@@ -39,6 +39,7 @@ public class PlayerDataService {
         dto.setWeeklyPoints(player.getWeeklyPoints());
         dto.setFplId(player.getFplId());
         dto.setPredictedPoints(player.getPredictedPoints());
+        dto.setPredictedPointsVersion(player.getPredictedPointsVersion());
         return dto;
     }
 }

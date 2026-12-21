@@ -59,6 +59,7 @@ jobs:
           DB_NAME: ${{ secrets.DB_NAME || 'postgres' }}
           DB_PORT: ${{ secrets.DB_PORT || '5432' }}
           ELO_DATA_PATH: ../temp-elo-data/data
+          FPL_SEASON: 2026-27
         run: |
           python scripts/ingest_elo_and_fpl.py
       

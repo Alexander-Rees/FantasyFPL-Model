@@ -6,7 +6,17 @@ nodes:
     extraPortMappings:
       - containerPort: 30081
         hostPort: 8081
+        listenAddress: "127.0.0.1"
         protocol: TCP
       - containerPort: 30001
         hostPort: 5001
+        listenAddress: "127.0.0.1"
+        protocol: TCP
+      - containerPort: 30080
+        hostPort: 3000
+        listenAddress: "127.0.0.1"
+        protocol: TCP
+      - containerPort: 30002
+        hostPort: 5002
+        listenAddress: "127.0.0.1"
         protocol: TCP

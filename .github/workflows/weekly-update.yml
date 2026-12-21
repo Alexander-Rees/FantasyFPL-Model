@@ -50,11 +50,12 @@ jobs:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           DB_NAME: ${{ secrets.DB_NAME }}
           DB_PORT: ${{ secrets.DB_PORT }}
+          FPL_SEASON: 2026-27
         run: |
           echo "Ingesting FPL player data..."
           python scripts/ingest_elo_and_fpl.py
       
-      - name: Retrain ML model
+      - name: Extract fpl_id-keyed GW history
         working-directory: flask-api
         env:
           DB_HOST: ${{ secrets.DB_HOST }}
@@ -62,9 +63,25 @@ jobs:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           DB_NAME: ${{ secrets.DB_NAME }}
           DB_PORT: ${{ secrets.DB_PORT }}
+          FPL_SEASON: 2026-27
+        run: |
+          echo "Extracting GW facts by fpl_id..."
+          python scripts/extract_gw_history.py
+
+      - name: Retrain ML model and publish predictions
+        working-directory: flask-api
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          FPL_SEASON: 2026-27
+          MODEL_VERSION: 2026-27-v1
         run: |
           echo "Retraining ML model..."
           python train_model.py
+          python predict_current.py
       
       - name: Scrape latest FPL articles
         working-directory: llm-service/scraper

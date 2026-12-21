@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     
     # Vector Store
     VECTOR_DB_PATH: str = "data/vector_db"
+    FPL_SEASON: str = "2026-27"
     COLLECTION_NAME: str = "fpl_articles"
     
     # RAG Settings
@@ -45,8 +46,13 @@ class Settings(BaseSettings):
     # Scraper Data
     SCRAPED_DATA_PATH: str = "scraper/data/raw/scraped"
     
+    BACKEND_URL: str = "http://backend-api:8081"
+    AGENT_PROVIDER_ENABLED: bool = False
+    JWT_SECRET: str = ""
+
     # Security
-    INTERNAL_API_TOKEN: str = "dev-internal-token"
+    INTERNAL_API_TOKEN: str = ""
+    REDIS_PASSWORD: str = ""
     
     class Config:
         env_file = ".env"

@@ -1,0 +1,35 @@
+.fpl-news {
+  max-width: 1100px;
+  margin: auto;
+  padding: 24px;
+  color: #242039;
+  font: 1rem/1.5 'Segoe UI', sans-serif;
+  text-align: left;
+  background: #f7f7fc;
+}
+.fpl-news header { display: flex; justify-content: space-between; align-items: center; }
+.fpl-news a { color: #513793; font-weight: 600; }
+.fpl-news button {
+  background: #513793;
+  color: white;
+  padding: 10px 18px;
+  border-radius: 8px;
+  border: 0;
+  cursor: pointer;
+}
+.news-columns { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; align-items: start; }
+.news-columns section {
+  background: white;
+  padding: 20px;
+  border-radius: 12px;
+  border: 1px solid #e1e5e9;
+  overflow-wrap: anywhere;
+}
+.news-columns h2, .news-columns ul { margin: 0; padding: 0; }
+.news-columns input { box-sizing: border-box; width: 100%; padding: 12px; margin: 12px 0; }
+.news-columns li { list-style: none; padding: 14px 0; border-top: 1px solid #e1e5e9; }
+.news-columns p { color: #545167; font-size: .92rem; margin: 4px 0 8px; }
+@media (max-width: 760px) {
+  .news-columns { grid-template-columns: 1fr; }
+  .fpl-news { padding: 12px; }
+}

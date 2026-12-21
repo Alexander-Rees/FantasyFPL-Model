@@ -1,0 +1,33 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: gameweek-poller
+spec:
+  # Enable explicitly after configuring a consumer. CI never contacts live FPL.
+  suspend: true
+  schedule: "*/30 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 100
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: poller
+              image: flask-ml:ci
+              imagePullPolicy: IfNotPresent
+              command: ["python", "-m", "gameweek_jobs", "poll-once"]
+              env:
+                - name: REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef: {name: redis-auth, key: REDIS_PASSWORD}
+                - {name: REDIS_HOST, value: redis}
+                - {name: REDIS_PORT, value: "6379"}
+                - {name: FPL_SEASON, value: "2026-27"}
+              resources:
+                requests: {cpu: 50m, memory: 96Mi}
+                limits: {memory: 384Mi}

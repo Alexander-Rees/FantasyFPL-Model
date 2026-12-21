@@ -4,7 +4,9 @@
 // learn more: https://github.com/testing-library/jest-dom
 import '@testing-library/jest-dom';
 
-// axios 1.x ships ESM-only entrypoints; mock it so CRA/Jest can load auth modules.
+import { TextDecoder, TextEncoder } from 'node:util';
+
+Object.assign(globalThis, { TextDecoder, TextEncoder });
 Element.prototype.scrollIntoView = jest.fn();
 
 jest.mock('axios', () => ({

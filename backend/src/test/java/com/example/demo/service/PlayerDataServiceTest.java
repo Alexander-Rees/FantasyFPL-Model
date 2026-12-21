@@ -84,5 +84,11 @@ class PlayerDataServiceTest {
         assertEquals(100, dto.getTotalPoints());
         assertEquals(10, dto.getWeeklyPoints());
     }
+
+    @Test
+    void testDefaultSeasonIsCurrent() {
+        Player player = new Player();
+        assertEquals("2026-27", player.getSeason());
+    }
 }
 

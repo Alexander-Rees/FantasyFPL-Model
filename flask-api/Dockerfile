@@ -9,5 +9,5 @@ COPY . .
 EXPOSE 5001
 RUN useradd -m appuser && chown -R appuser /app
 USER appuser
-ENTRYPOINT ["python", "app_with_db.py"]
+ENTRYPOINT ["gunicorn", "--bind", "0.0.0.0:5001", "--timeout", "120", "app_with_db:create_app()"]
 

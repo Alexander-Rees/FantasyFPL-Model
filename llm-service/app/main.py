@@ -2,13 +2,16 @@
 LLM Service - Main Application
 FastAPI service for FPL AI insights using RAG + Llama 3.1 8B
 """
-from fastapi import FastAPI, HTTPException, Depends, Header
+from fastapi import Query, FastAPI, HTTPException, Depends, Header
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 from app.core.config import settings
+from app.api.agent import router as agent_router
 from app.core.rag import get_rag_pipeline
 import logging
+import hmac
+import os
 
 # Configure logging
 logging.basicConfig(
@@ -24,20 +27,26 @@ app = FastAPI(
     description="FPL AI Assistant - RAG + LLM Service"
 )
 
+app.include_router(agent_router)
+
 # CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Configure appropriately for production
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=[origin.strip() for origin in os.getenv(
+        "CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
+    ).split(",") if origin.strip() and "*" not in origin],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Prefer"],
 )
 
 
 # Security: Internal API token validation
 async def verify_internal_token(x_internal_token: str = Header(None)):
     """Verify internal API token for service-to-service auth"""
-    if x_internal_token != settings.INTERNAL_API_TOKEN:
+    expected = settings.INTERNAL_API_TOKEN.strip()
+    if (not expected or expected == "dev-internal-token" or expected.startswith("replace-me")
+            or not x_internal_token or not hmac.compare_digest(x_internal_token.encode(), expected.encode())):
         raise HTTPException(status_code=401, detail="Invalid internal token")
     return x_internal_token
 
@@ -84,7 +93,7 @@ class UserContext(BaseModel):
 class QueryRequest(BaseModel):
     query: str
     category: Optional[str] = None
-    gameweek: Optional[int] = None
+    gameweek: Optional[int] = Field(None, ge=1, le=38)
     include_sources: bool = True
     user_context: Optional[UserContext] = None
 
@@ -123,11 +132,12 @@ async def query_rag(request: QueryRequest):
 
 
 @app.get("/api/v1/retrieve")
-async def retrieve_only(query: str, top_k: int = 5):
+async def retrieve_only(query: str, top_k: int = 5, gameweek: Optional[int] = Query(None, ge=1, le=38),
+                        category: Optional[str] = None):
     """Retrieve context without LLM generation"""
     try:
         rag = get_rag_pipeline()
-        chunks = rag.retrieve_context(query=query, top_k=top_k)
+        chunks = rag.retrieve_context(query=query, top_k=top_k, gameweek=gameweek, category=category)
         return {
             "query": query,
             "count": len(chunks),

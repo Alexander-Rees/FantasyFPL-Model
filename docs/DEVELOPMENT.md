@@ -42,7 +42,7 @@ cd backend
 ## Test Profiles
 
 Tests use the `test` profile with:
-- H2 in-memory database (no MySQL required)
+- H2 in-memory database (no external PostgreSQL required)
 - Simple cache (no Redis required)
 - Disabled Flyway migrations
 - Reduced logging
@@ -97,7 +97,7 @@ Then attach debugger to port 5005.
 ## Common Issues
 
 ### Tests Failing with Database Connection
-- **Solution**: Tests use H2, not MySQL. Check `application-test.properties`.
+- **Solution**: Tests use H2. Check `application-test.properties`.
 
 ### Redis Connection Errors in Tests
 - **Solution**: Tests use simple cache. Check test profile configuration.

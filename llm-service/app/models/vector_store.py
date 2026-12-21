@@ -1,6 +1,7 @@
 """
 Vector Store - Chroma DB for RAG
 """
+from app.core.corpus import collection_name
 import chromadb
 from chromadb.config import Settings as ChromaSettings
 from app.core.config import settings
@@ -23,7 +24,7 @@ class VectorStore:
             persist_directory: Directory to persist vector DB
         """
         self.persist_directory = persist_directory or settings.VECTOR_DB_PATH
-        self.collection_name = settings.COLLECTION_NAME
+        self.collection_name = collection_name(settings.COLLECTION_NAME, settings.FPL_SEASON)
         self.client = None
         self.collection = None
         self.embedding_model = get_embedding_model()
@@ -80,7 +81,7 @@ class VectorStore:
         embeddings = self.embedding_model.encode(documents)
         
         # Add to collection
-        self.collection.add(
+        self.collection.upsert(
             documents=documents,
             metadatas=metadatas,
             ids=ids,

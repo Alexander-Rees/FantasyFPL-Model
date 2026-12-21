@@ -7,3 +7,9 @@ __pycache__/
 .gitignore
 .env
 FPL-Elo-Insights/
+
+.venv/
+.env.*
+data/cache/
+data/player_gw_facts.csv
+predictions.csv

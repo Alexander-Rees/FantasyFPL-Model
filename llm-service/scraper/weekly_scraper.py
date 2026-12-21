@@ -3,11 +3,12 @@ Weekly FPL Content Scraper
 Organizes articles by gameweek for time-relevant RAG context
 Saves metadata to PostgreSQL for queryability
 """
+import os
 import requests
 from bs4 import BeautifulSoup
 from pathlib import Path
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 from article_db import ArticleDatabase, count_words
 
@@ -46,6 +47,10 @@ def scrape_for_gameweek(gameweek=None, max_articles=20, save_to_db=True):
     print("🕷️  Weekly FPL Content Scraper")
     print("=" * 60)
     
+    season = os.getenv("FPL_SEASON", "2026-27")
+    if not re.fullmatch(r"\d{4}-\d{2}", season):
+        raise ValueError("FPL_SEASON must use YYYY-YY")
+
     # Initialize database connection if needed
     db = None
     if save_to_db:
@@ -71,7 +76,7 @@ def scrape_for_gameweek(gameweek=None, max_articles=20, save_to_db=True):
     
     # Create gameweek-specific directory
     base_dir = Path(__file__).parent / 'data' / 'raw' / 'scraped'
-    gw_dir = base_dir / f'gw{gameweek}'
+    gw_dir = base_dir / season / f'gw{gameweek}'
     gw_dir.mkdir(parents=True, exist_ok=True)
     
     print(f"📁 Output directory: {gw_dir}")
@@ -126,8 +131,9 @@ def scrape_for_gameweek(gameweek=None, max_articles=20, save_to_db=True):
     
     articles_saved = 0
     metadata = {
+        'season': season,
         'gameweek': gameweek,
-        'scraped_at': datetime.now().isoformat(),
+        'scraped_at': datetime.now(timezone.utc).isoformat(),
         'articles': []
     }
     
@@ -157,9 +163,12 @@ def scrape_for_gameweek(gameweek=None, max_articles=20, save_to_db=True):
                 continue
             
             # Extract gameweek from title
-            gw_match = re.search(r'GW\s?(\d+)', title, re.IGNORECASE)
+            gw_match = re.search(r'\b(?:GW|Gameweek)\s*(\d+)', title, re.IGNORECASE)
             article_gw = int(gw_match.group(1)) if gw_match else gameweek
             
+            if article_gw != gameweek:
+                continue
+
             # Categorize
             title_lower = title.lower()
             if 'captain' in title_lower:
@@ -184,12 +193,13 @@ def scrape_for_gameweek(gameweek=None, max_articles=20, save_to_db=True):
             # Save as markdown
             with open(filepath, 'w', encoding='utf-8') as f:
                 f.write('---\n')
+                f.write(f"season: {season}\n")
                 f.write(f"title: {title}\n")
                 f.write(f"source: Fantasy Football Scout\n")
                 f.write(f"url: {url}\n")
                 f.write(f"category: {category}\n")
                 f.write(f"gameweek: {article_gw}\n")
-                f.write(f"scraped_at: {datetime.now().isoformat()}\n")
+                f.write(f"scraped_at: {datetime.now(timezone.utc).isoformat()}\n")
                 f.write('---\n\n')
                 f.write(f"# {title}\n\n")
                 f.write(content)
@@ -198,7 +208,7 @@ def scrape_for_gameweek(gameweek=None, max_articles=20, save_to_db=True):
             if db:
                 try:
                     # Relative path from scraper root
-                    relative_path = f"data/raw/scraped/gw{gameweek}/{filename}"
+                    relative_path = f"data/raw/scraped/{season}/gw{gameweek}/{filename}"
                     
                     article_metadata = {
                         'gameweek': article_gw,
@@ -279,18 +289,14 @@ if __name__ == '__main__':
         default=20
     )
     
+    parser.add_argument("--no-db", action="store_true", help="Write files only")
     args = parser.parse_args()
     
     count = scrape_for_gameweek(
         gameweek=args.gameweek,
+        save_to_db=not args.no_db,
         max_articles=args.max_articles
     )
     
-    if count > 0:
-        print("\n🎉 Success! View articles:")
-        if args.gameweek:
-            print(f"   ls -lh llm-service/scraper/data/raw/scraped/gw{args.gameweek}/")
-        else:
-            print("   ls -lh llm-service/scraper/data/raw/scraped/gw*/")
-    else:
-        print("\n⚠️  No articles were saved.")
+    if not count:
+        raise SystemExit("No articles were saved")

@@ -34,6 +34,9 @@ const Dashboard = () => {
               <button className="cta-button primary" onClick={handleTeamView}>
                 Manage My Team
               </button>
+              <button className="cta-button secondary" onClick={() => navigate('/news')}>
+                FPL News
+              </button>
             </div>
           ) : (
             <div className="auth-actions">

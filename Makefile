@@ -1,6 +1,6 @@
 COMPOSE=cd infra && docker compose --env-file ../.env
 
-.PHONY: up down logs ps build test test-unit test-integration
+.PHONY: up down logs ps build test test-unit test-integration season-refresh
 
 up:
 	$(COMPOSE) up -d --build
@@ -24,3 +24,11 @@ test-unit:
 
 test-integration:
 	./scripts/test-integration-kind.sh
+
+# Live FPL — local/manual only. Needs DB_* for ingest and score.
+PYTHON ?= python3
+season-refresh:
+	cd flask-api && $(PYTHON) scripts/ingest_elo_and_fpl.py
+	cd flask-api && $(PYTHON) scripts/extract_gw_history.py
+	cd flask-api && $(PYTHON) train_model.py
+	cd flask-api && $(PYTHON) predict_current.py

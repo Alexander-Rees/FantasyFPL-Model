@@ -95,4 +95,14 @@ public class PlayerDTO {
     public void setPredictedPoints(double predictedPoints) {
         this.predictedPoints = predictedPoints;
     }
+
+    private String predictedPointsVersion;
+
+    public String getPredictedPointsVersion() {
+        return predictedPointsVersion;
+    }
+
+    public void setPredictedPointsVersion(String predictedPointsVersion) {
+        this.predictedPointsVersion = predictedPointsVersion;
+    }
 }

@@ -22,7 +22,10 @@ CREATE TABLE IF NOT EXISTS player (
   fpl_id BIGINT,
   value DOUBLE PRECISION,
   total_points INT,
-  weekly_points INT
+  weekly_points INT,
+  predicted_points DOUBLE PRECISION DEFAULT 0,
+  season VARCHAR(16) DEFAULT '2026-27',
+  predicted_points_version VARCHAR(64)
 );
 
 -- Create dependent tables

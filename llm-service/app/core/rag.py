@@ -36,18 +36,14 @@ class RAGPipeline:
         Returns:
             List of relevant document chunks with metadata
         """
-        # Build metadata filter
-        where = {}
-        if category:
-            where["category"] = category
-        if gameweek:
-            where["gameweek"] = gameweek
-        
+        from app.core.corpus import metadata_filter
+        where = metadata_filter(settings.FPL_SEASON, category, gameweek)
+
         # Query vector store
         results = self.vector_store.query(
             query_text=query,
             n_results=top_k or settings.TOP_K_RETRIEVAL,
-            where=where if where else None
+            where=where
         )
         
         # Format results
@@ -204,6 +200,7 @@ Please provide a helpful answer based on the expert context above."""
         if include_sources:
             result["sources"] = [
                 {
+                    "season": settings.FPL_SEASON,
                     "title": chunk['metadata']['title'],
                     "gameweek": chunk['metadata']['gameweek'],
                     "category": chunk['metadata']['category'],

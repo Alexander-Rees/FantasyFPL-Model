@@ -1,6 +1,6 @@
 # FPL AI Optimization System
 
-A production-ready microservices application for Fantasy Premier League team optimization with ML-powered recommendations.
+A microservices application for Fantasy Premier League team optimization with ML-powered recommendations.
 
 ## Architecture
 
@@ -11,19 +11,22 @@ graph TB
     end
     
     subgraph "Backend Services"
-        SB[Spring Boot API<br/>Port 8081<br/>Redis Cache]
+        SB[Spring Boot API<br/>Port 8081<br/>Job submission]
+        WK[Spring Boot Worker]
         FL[Flask ML Service<br/>Port 5001<br/>ML Models]
     end
     
     subgraph "Infrastructure"
-        DB[(MySQL 8.0<br/>Port 3306)]
+        DB[(PostgreSQL)]
         RD[(Redis 7<br/>Port 6379)]
     end
     
     UI -->|REST API v1| SB
-    SB -->|X-Internal-Token| FL
+    WK -->|X-Internal-Token| FL
+    WK -->|Read players| DB
     SB -->|JPA| DB
-    SB -->|Cache| RD
+    SB -->|Queue and status| RD
+    WK -->|Claim and complete| RD
     FL -->|Read| DB
     FL -->|Cache| RD
 ```
@@ -33,7 +36,7 @@ graph TB
 - **Frontend**: React 18, Redux, React Router
 - **Backend**: Spring Boot 3.2, Java 17, Spring Data JPA, Resilience4j
 - **ML Service**: Python 3.11, Flask, Pandas, Scikit-learn, PuLP
-- **Database**: MySQL 8.0, Flyway migrations
+- **Database**: PostgreSQL, Flyway migrations
 - **Cache**: Redis 7
 - **Containerization**: Docker, Docker Compose
 - **Observability**: Spring Boot Actuator, Prometheus metrics
@@ -44,7 +47,7 @@ graph TB
 ### Prerequisites
 
 - Docker & Docker Compose
-- (Optional) Java 17, Maven, Node 20, Python 3.11 for local dev
+- (Optional) Java 17, Maven, Node 22.12+, Python 3.11 for local dev
 
 ### One-Command Deployment
 
@@ -53,9 +56,9 @@ graph TB
 git clone https://github.com/Alexander-Rees/FantasyFPL-Model.git
 cd FantasyFPL-Model
 
-# Create .env file (see .env.example)
-cp .env.example .env
-# Edit .env with your database password
+# For a new installation, preserve any existing .env
+cp -n env.example .env
+# Configure PostgreSQL and replace placeholder secrets before starting
 
 # Start all services
 make up
@@ -81,7 +84,26 @@ curl http://localhost:5001/health
 |--------|----------|-------------|
 | POST | `/api/v1/auth/login` | JWT authentication |
 | GET | `/api/v1/players?page=&size=&team=&position=&gw=` | Paginated player list |
-| POST | `/api/v1/team/optimize?userId=&Idempotency-Key=` | AI team optimization |
+
+### Team optimization
+
+Send a bearer token with both requests. The API checks the user ID against
+the signed token. Each submission creates a distinct job.
+
+1. POST `/api/v1/team/optimize?userId=1` with JSON such as
+   `{"budget":100,"freeTransfers":1,"formation":"3-4-3"}`. HTTP 202 returns
+   `jobId` and status `queued`.
+2. GET `/api/v1/jobs/{jobId}` until `succeeded` or `failed`. The response
+   includes the squad in `result` or a message in `error`. Missing, expired
+   and other users' jobs return 404. The UI stops waiting after two minutes.
+
+Compose runs a separate `backend-worker` with no published port. Outside
+Compose the API consumes jobs by default. Use `OPTIMIZE_WORKER_ENABLED=false`
+for an API-only process. Both processes need the same Redis and PostgreSQL.
+
+The [gameweek poller](flask-api/GAMEWEEK_JOBS.md) is opt-in. The signed-in
+`/news` page shows public FPL availability independently of the
+[season article index](llm-service/VECTOR_STORE.md).
 
 ### Monitoring Endpoints
 
@@ -95,29 +117,15 @@ curl http://localhost:5001/health
 
 ## Environment Variables
 
-Create a `.env` file in the root directory:
-
-```bash
-# Database
-DB_NAME=fantasy_soccer
-DB_PASSWORD=your_password
-DB_USER=root
-DB_HOST=mysql
-
-# Redis
-REDIS_HOST=redis
-REDIS_PORT=6379
-REDIS_PASSWORD=
-
-# Security
-INTERNAL_API_TOKEN=your-secure-token
-JWT_SECRET=your-jwt-secret
-
-# Profiles
-SPRING_PROFILES_ACTIVE=docker
-```
-
-See `.env.example` for all available options.
+Use [env.example](env.example) for local configuration. Compose expects an
+external PostgreSQL instance. Set `DB_*` for Python and `SPRING_DATASOURCE_*`
+for Spring to the same database. Generate independent values for `JWT_SECRET`, `INTERNAL_API_TOKEN` and
+`REDIS_PASSWORD` by running `openssl rand -hex 32` three times. Store them in
+the ignored root `.env`. Use the same values for native services, including
+`llm-service/.env`. Compose publishes services only on loopback. The Python
+APIs allow browser requests from localhost and 127.0.0.1 on port 3000 by
+default. Set `CORS_ALLOWED_ORIGINS` to a comma-separated list of exact
+origins for other deployments.
 
 ## Development
 
@@ -188,9 +196,73 @@ Leave the cluster up while iterating:
 KEEP_CLUSTER=1 ./scripts/test-integration-kind.sh
 ```
 
+### Local Kubernetes
+
+Use Docker, kind, kubectl and Python 3. The disposable cluster binds ports
+3000, 5001, 5002 and 8081 to loopback. Stop other instances first.
+
+```bash
+WITH_ASSISTANT=1 ./scripts/k8s-up.sh
+export KUBECONFIG="${TMPDIR:-/tmp}/fpl-local.kubeconfig"
+kubectl -n fpl get deployments,cronjobs
+# Reset this disposable cluster and its data when finished
+kind delete cluster --name fpl-local
+```
+
+The script uses ephemeral PostgreSQL and test credentials. Omit
+`WITH_ASSISTANT=1` for the smaller stack. The smoke test signs in, verifies
+a complete XI and bench, and starts a fixture-only poll from a suspended
+CronJob. Never enable that fixture poller against real data.
+
+For development with an external database, use a **separate cluster**.
+Create the `fpl` namespace and supply `supabase-db` from an ignored local
+env file with the keys in `infra/k8s/overlays/dev/secret-example.yaml`.
+The example is excluded from the overlay. Load the three app images as
+shown in `scripts/test-integration-kind.sh` before applying the dev overlay.
+
+```bash
+kubectl create namespace fpl
+kubectl -n fpl create secret generic supabase-db --from-env-file=/path/to/private-db.env
+# private-redis.env contains only REDIS_PASSWORD=<random value>
+kubectl -n fpl create secret generic redis-auth --from-env-file=/path/to/private-redis.env
+kubectl apply -k infra/k8s/overlays/dev
+```
+
+For the optional assistant, load `fpl-llm:dev` and create `assistant-auth`
+from a separate env file containing only the shared `JWT_SECRET` and
+`INTERNAL_API_TOKEN`. Apply `kubectl apply -k infra/k8s/assistant`. A single
+replica uses a persistent volume. Follow [article indexing](llm-service/VECTOR_STORE.md)
+before asking strategy questions. [Assistant setup](llm-service/AGENT.md)
+covers the provider opt-in. The app is available at `/assistant`.
+
+The dev poller remains suspended until a scoring worker with the versioned
+model and matching Redis is available. The [gameweek commands](flask-api/GAMEWEEK_JOBS.md)
+describe the worker and retry behavior. For staging use a separate namespace
+and database project with distinct secrets. Never reuse the local test credentials.
+
 ### Branch protection
 
-See `docs/BRANCH_PROTECTION.md` for required GitHub checks.
+`main` is already protected by the GitHub repository ruleset **Protect main**. It requires `unit_backend`, `unit_flask`, `unit_frontend`, and `integration_kind`; PRs are required; force-push and deleting `main` are blocked. There is no separate `docs/BRANCH_PROTECTION.md`.
+
+### Season refresh (local / manual)
+
+Player identity is **`fpl_id`** (plus `season` on the row). Do not join production logic on player name.
+
+```bash
+# Hits live FPL — not used in PR CI. Needs DB_* env for ingest/score.
+make season-refresh
+```
+
+Sequence: bootstrap UPSERT → `fpl_id`-keyed GW history extract → train versioned model → write `predicted_points` by `fpl_id`.
+
+Apply migrations through V10 before running the refresh. The live extract downloads
+fresh histories each time. To reuse a local snapshot during development, run
+`python scripts/extract_gw_history.py --from-cache-only` from `flask-api`
+(the player list still comes from FPL).
+
+Scoring rolls back its prediction writes if the current-season IDs differ from
+the FPL roster or any player is missed. Earlier ingestion commits separately.
+Investigate extra rows and saved team references before removing stale players.
 
 ## CI/CD
 
@@ -241,7 +313,7 @@ GitHub Actions workflows:
 - ✅ Service-to-service authentication (`X-Internal-Token`)
 - ✅ Secrets via environment variables (never in code)
 - ✅ CORS configured for specific origins
-- ✅ Non-root containers
+- Backend and Flask images run as non-root users
 - ✅ Input validation with Jakarta Validation
 - ✅ Problem Details (RFC 7807) error responses
 

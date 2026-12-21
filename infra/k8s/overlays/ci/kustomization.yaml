@@ -5,7 +5,17 @@ resources:
   - ../../base
   - postgres.yaml
 patches:
+  - target:
+      kind: CronJob
+      name: gameweek-poller
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/args
+        value: ["--fixture", "tests/fixtures/bootstrap_static.json"]
   - path: backend-env-patch.yaml
+    target:
+      kind: Deployment
+      name: backend-(api|worker)
   - path: flask-env-patch.yaml
 images:
   - name: backend-api
@@ -14,3 +24,10 @@ images:
   - name: flask-ml
     newName: flask-ml
     newTag: ci
+
+secretGenerator:
+  - name: redis-auth
+    literals:
+      - REDIS_PASSWORD=ci-redis-password
+generatorOptions:
+  disableNameSuffixHash: true

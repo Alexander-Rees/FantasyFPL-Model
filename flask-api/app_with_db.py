@@ -37,12 +37,15 @@ except ImportError:
     PSYCOPG2_AVAILABLE = False
     Error = Exception
 import hashlib
+import hmac
+from re import escape
 import jwt
 from functools import wraps
 from werkzeug.security import generate_password_hash, check_password_hash
 from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
 from cache_utils import cache_result, get_redis_client
 from optimize_core import optimize_squad
+from fpl_season import model_paths
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -50,8 +53,18 @@ logger = logging.getLogger(__name__)
 
 # Initialize Flask app
 app = Flask(__name__)
-CORS(app)  # Enable CORS for frontend integration
-app.config['SECRET_KEY'] = os.getenv('SECRET_KEY') or os.getenv('JWT_SECRET') or 'your-jwt-secret-change-in-production'
+
+origins = [origin.strip() for origin in os.getenv(
+    "CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
+).split(",") if origin.strip() and "*" not in origin]
+CORS(app, origins=["^" + escape(origin) + "$" for origin in origins],
+     methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+     allow_headers=["Authorization", "Content-Type"])
+secret = os.environ["JWT_SECRET"]
+if len(secret.strip().encode()) < 32 or secret.startswith("replace-me") or secret == "your-jwt-secret-change-in-production":
+    raise RuntimeError("Configure a private JWT_SECRET of at least 32 bytes")
+app.config["SECRET_KEY"] = secret
+
 
 # Database Configuration from env vars
 DB_CONFIG = {
@@ -70,10 +83,12 @@ class Config:
     FPL_LIVE_URL = f'{FPL_BASE_URL}/event/{{}}/live/'
     FPL_PLAYER_HISTORY_URL = f'{FPL_BASE_URL}/element-summary/{{}}/'
     REQUEST_TIMEOUT = 15
-    MODEL_PATH = 'models/enhanced_random_forest_model.joblib'
-    TEAM_ENCODER_PATH = 'models/enhanced_team_encoder.joblib'
-    POSITION_ENCODER_PATH = 'models/enhanced_position_encoder.joblib'
-    FEATURE_COLUMNS_PATH = 'models/enhanced_feature_columns.json'
+    _MODEL_PATHS = model_paths()
+    MODEL_PATH = _MODEL_PATHS["model"]
+    TEAM_ENCODER_PATH = _MODEL_PATHS["team_encoder"]
+    POSITION_ENCODER_PATH = _MODEL_PATHS["position_encoder"]
+    FEATURE_COLUMNS_PATH = _MODEL_PATHS["feature_columns"]
+    MODEL_VERSION = _MODEL_PATHS["version"]
 
 app.config.from_object(Config)
 
@@ -153,6 +168,7 @@ def process_player_data(static_data):
         
         enhanced_player = {
             'id': player['id'],
+            'fpl_id': player['id'],
             'name': player['web_name'],
             'team': team_name,
             'position': position,
@@ -190,52 +206,14 @@ def process_player_data(static_data):
     return enhanced_players
 
 def create_ml_features(df):
-    """Create ML features for prediction"""
+    """Create ML features for prediction using the shared fpl_id-keyed module."""
+    from features import add_serve_features, encode_categoricals
+
     df_features = df.copy()
-    
-    # Encode categorical variables
-    df_features['team_encoded'] = team_encoder.transform(df_features['team'])
-    df_features['position_encoded'] = position_encoder.transform(df_features['position'])
-    
-    # Create additional features
-    df_features['value_per_point'] = pd.to_numeric(df_features['total_points'], errors='coerce') / (pd.to_numeric(df_features['value'], errors='coerce') + 0.1)
-    df_features['form_per_value'] = pd.to_numeric(df_features['form'], errors='coerce') / (pd.to_numeric(df_features['value'], errors='coerce') + 0.1)
-    df_features['points_per_minute'] = pd.to_numeric(df_features['total_points'], errors='coerce') / (pd.to_numeric(df_features['minutes'], errors='coerce') + 1)
-    df_features['goals_per_minute'] = pd.to_numeric(df_features['goals_scored'], errors='coerce') / (pd.to_numeric(df_features['minutes'], errors='coerce') + 1)
-    df_features['assists_per_minute'] = pd.to_numeric(df_features['assists'], errors='coerce') / (pd.to_numeric(df_features['minutes'], errors='coerce') + 1)
-    
-    # Position-specific features
-    df_features['is_gk'] = (df_features['position'] == 'GK').astype(int)
-    df_features['is_def'] = (df_features['position'] == 'DEF').astype(int)
-    df_features['is_mid'] = (df_features['position'] == 'MID').astype(int)
-    df_features['is_fwd'] = (df_features['position'] == 'FWD').astype(int)
-    
-    # Availability features
-    df_features['is_available'] = (df_features['status'] == 'a').astype(int)
-    df_features['is_injured'] = (df_features['status'] == 'i').astype(int)
-    df_features['is_suspended'] = (df_features['status'] == 's').astype(int)
-    
-    # Elo and team strength features (using defaults for real-time data)
-    df_features['elo_rating'] = 1500
-    df_features['elo_per_value'] = 1500 / (df_features['value'] + 0.1)
-    df_features['team_strength'] = 3
-    df_features['strength_per_value'] = 3 / (df_features['value'] + 0.1)
-    
-    # Additional features
-    df_features['clean_sheets_per_minute'] = df_features['clean_sheets'] / (df_features['minutes'] + 1)
-    df_features['xg_per_minute'] = df_features['expected_goals'] / (df_features['minutes'] + 1)
-    df_features['xa_per_minute'] = df_features['expected_assists'] / (df_features['minutes'] + 1)
-    df_features['xgi_per_minute'] = df_features['expected_goal_involvements'] / (df_features['minutes'] + 1)
-    df_features['ict_per_value'] = df_features['ict_index'] / (df_features['value'] + 0.1)
-    df_features['influence_per_minute'] = df_features['influence'] / (df_features['minutes'] + 1)
-    df_features['creativity_per_minute'] = df_features['creativity'] / (df_features['minutes'] + 1)
-    df_features['threat_per_minute'] = df_features['threat'] / (df_features['minutes'] + 1)
-    df_features['net_transfers'] = df_features['transfers_in'] - df_features['transfers_out']
-    df_features['transfer_ratio'] = df_features['transfers_in'] / (df_features['transfers_out'] + 1)
-    df_features['ownership_tier'] = 1
-    df_features['form_consistency'] = 1
-    
-    return df_features
+    if "fpl_id" not in df_features.columns and "id" in df_features.columns:
+        df_features["fpl_id"] = df_features["id"]
+    df_features = add_serve_features(df_features)
+    return encode_categoricals(df_features, team_encoder, position_encoder, fit=False)
 
 def token_required(f):
     """Decorator to require JWT token for protected routes"""
@@ -262,9 +240,11 @@ def internal_or_token_required(f):
     def decorated(*args, **kwargs):
         # Check for internal token first (service-to-service)
         internal_token = request.headers.get('X-Internal-Token')
-        expected_internal = os.getenv('INTERNAL_API_TOKEN', 'dev-internal-token')
+        expected_internal = os.getenv('INTERNAL_API_TOKEN', '').strip()
         
-        if internal_token and internal_token == expected_internal:
+        if (internal_token and expected_internal and expected_internal != "dev-internal-token"
+                and not expected_internal.startswith("replace-me")
+                and hmac.compare_digest(internal_token.encode(), expected_internal.encode())):
             # Service-to-service call, use None for user_id
             return f(None, *args, **kwargs)
         
@@ -620,37 +600,46 @@ def get_predictions():
         logger.error(f"Error in get_predictions: {e}")
         return jsonify({'error': str(e)}), 500
 
+def normalize_player(player):
+    """Spring serializes player DTOs in camelCase; solver fields use snake_case."""
+    row = dict(player)
+    for source, target in (
+        ("fplId", "fpl_id"), ("totalPoints", "total_points"),
+        ("weeklyPoints", "weekly_points"), ("predictedPoints", "predicted_points"),
+        ("predictedPointsVersion", "predicted_points_version"),
+    ):
+        if source in row:
+            row.setdefault(target, row[source])
+    return row
+
+
+def optimization_cache_key(data, current_user_id):
+    # Include costs and predictions too: a weekly retrain can reuse a model version.
+    owner = current_user_id if current_user_id is not None else data.get("user_id")
+    if owner is None or not data.get("players"):
+        return None
+    payload = {**data, "user_id": owner}
+    for field in ("players", "current_team"):
+        payload[field] = sorted(data.get(field) or [], key=lambda player: player["id"])
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return "optimization:v2:" + hashlib.sha256(encoded).hexdigest()
+
+
 @app.route('/api/optimize', methods=['POST'])
 @internal_or_token_required
 def optimize_team(current_user_id):
     """Optimize team using ML predictions and constraints"""
     try:
-        if not ml_model:
-            return jsonify({'error': 'ML model not loaded'}), 500
-        
         data = request.get_json()
         budget = data.get('budget', 100.0)
         free_transfers = data.get('free_transfers', 1)
         formation = data.get('formation', '3-4-3')
         provided_players = data.get('players', [])
-        current_team = data.get('current_team', [])
+        current_team = [normalize_player(p) for p in data.get('current_team') or []]
         locked_players = data.get('locked_players', [])
         avoid_players = data.get('avoid_players', [])
-        
-        # Generate cache key
-        cache_key_data = json.dumps({
-            'budget': budget,
-            'free_transfers': free_transfers,
-            'formation': formation,
-            'locked_players': sorted(locked_players) if locked_players else [],
-            'avoid_players': sorted(avoid_players) if avoid_players else [],
-            'player_count': len(provided_players) if provided_players else 0
-        }, sort_keys=True)
-        cache_key_hash = hashlib.md5(cache_key_data.encode()).hexdigest()
-        cache_key = f"optimization:{cache_key_hash}"
-        
-        # Try cache first
-        redis_client = get_redis_client()
+        cache_key = optimization_cache_key(data, current_user_id)
+        redis_client = get_redis_client() if cache_key else None
         if redis_client:
             try:
                 cached = redis_client.get(cache_key)
@@ -664,20 +653,13 @@ def optimize_team(current_user_id):
         
         # Get player data - either use provided players or fetch from FPL API
         if provided_players:
-            # Use provided players from Spring Boot
-            players_data = provided_players
-            # Need to get ML predictions for these players
-            # For now, use total_points as predicted_points if not available
-            for player in players_data:
-                if 'predicted_points' not in player:
-                    player['predicted_points'] = player.get('total_points', 0)
+            players_data = [normalize_player(p) for p in provided_players]
         else:
-            # Fetch from FPL API and get predictions
-            predictions_response = get_predictions()
-            if predictions_response[1] != 200:
-                return predictions_response
-            players_data = predictions_response[0].json['players']
-        
+            response = app.make_response(get_predictions())
+            if response.status_code != 200:
+                return response
+            players_data = response.get_json()['players']
+
         result = optimize_squad(
             players_data=players_data,
             budget=budget,
@@ -763,11 +745,11 @@ def not_found(error):
 def internal_error(error):
     return jsonify({'error': 'Internal server error'}), 500
 
-# Initialize the app
-if __name__ == '__main__':
-    # Load ML model on startup
-    if load_ml_model():
-        logger.info("🚀 FPL Team Optimization API with PostgreSQL starting...")
-        app.run(debug=True, host='0.0.0.0', port=5001)
-    else:
-        logger.error("❌ Failed to load ML model. API cannot start.")
+def create_app():
+    if not load_ml_model():
+        raise RuntimeError("Failed to load ML model")
+    return app
+
+
+if __name__ == "__main__":
+    create_app().run(debug=False, host="127.0.0.1", port=5001)

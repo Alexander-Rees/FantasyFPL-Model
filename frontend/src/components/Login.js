@@ -71,7 +71,7 @@ const Login = () => {
           <p className="form-subtitle">Sign in to access your FPL team and AI insights</p>
         </div>
         
-        <form onSubmit={handleSubmit} className="auth-form">
+        <form noValidate onSubmit={handleSubmit} className="auth-form">
           <div className="form-group">
             <label htmlFor="email">Email Address</label>
             <input
