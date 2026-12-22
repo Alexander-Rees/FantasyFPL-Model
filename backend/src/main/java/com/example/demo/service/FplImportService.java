@@ -8,18 +8,34 @@ import com.example.demo.model.User;
 import com.example.demo.repository.PlayerRepository;
 import com.example.demo.repository.TeamRepository;
 import com.example.demo.repository.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.*;
 import java.util.stream.Collectors;
-import java.util.Optional;
 
+/**
+ * Imports a squad from the official FPL API.
+ *
+ * <p>The whole squad is fetched and validated before the saved team is touched:
+ * exactly 15 distinct picks from the current gameweek, each resolving to a player
+ * of the active season. Any upstream failure or invalid pick aborts the import and
+ * leaves the existing team unchanged. The lineup is then replaced in one transaction.
+ */
 @Service
 @Profile("!hosted")
 public class FplImportService {
+
+    static final int SQUAD_SIZE = 15;
+    private static final Logger log = LoggerFactory.getLogger(FplImportService.class);
+    private static final String FPL_BASE_URL = "https://fantasy.premierleague.com/api";
 
     @Autowired
     private PlayerRepository playerRepository;
@@ -30,195 +46,145 @@ public class FplImportService {
     @Autowired
     private UserRepository userRepository;
 
+    @Value("${FPL_SEASON:2026-27}")
+    private String currentSeason = "2026-27";
+
     private final RestTemplate restTemplate;
-    private final String FPL_BASE_URL = "https://fantasy.premierleague.com/api";
 
     @Autowired
     public FplImportService(RestTemplate restTemplate) {
         this.restTemplate = restTemplate;
     }
 
-    public Team importTeamFromFpl(Long userId, Long entryId) {
-        try {
-            System.out.println("Starting FPL import for user " + userId + ", entry " + entryId);
-
-            // Try to get the most recent team data by checking multiple gameweeks
-            // Start from a high gameweek and work backwards until we find data
-            Map<String, Object> teamData = null;
-            Integer gameweekUsed = null;
-
-            // First, try to get the current gameweek from the API
-            Integer currentGameweek = getCurrentGameweek();
-            System.out.println("API reports current gameweek: " + currentGameweek);
-
-            // Try current gameweek first, then work backwards
-            if (teamData == null) {
-                System.out.println("Trying current gameweek (" + currentGameweek + ") and working backwards...");
-                for (int gw = currentGameweek; gw >= 1; gw--) {
-                    try {
-                        String picksUrl = String.format("%s/entry/%d/event/%d/picks/", FPL_BASE_URL, entryId, gw);
-                        System.out.println("Trying gameweek " + gw + ": " + picksUrl);
-
-                        ResponseEntity<Map> response = restTemplate.getForEntity(picksUrl, Map.class);
-
-                        if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
-                            Map<String, Object> data = response.getBody();
-                            List<Map<String, Object>> picks = (List<Map<String, Object>>) data.get("picks");
-
-                            if (picks != null && !picks.isEmpty()) {
-                                teamData = data;
-                                gameweekUsed = gw;
-                                System.out.println(
-                                        "Found team data for gameweek " + gw + " with " + picks.size() + " players");
-                                break;
-                            }
-                        }
-                    } catch (Exception e) {
-                        System.out.println("Gameweek " + gw + " failed: " + e.getMessage());
-                        continue;
-                    }
-                }
-            }
-
-            // If we still haven't found data, try from gameweek 20 down to current+1
-            if (teamData == null) {
-                System.out.println("No data found from current gameweek down, trying higher gameweeks...");
-                for (int gw = 20; gw > currentGameweek; gw--) {
-                    try {
-                        String picksUrl = String.format("%s/entry/%d/event/%d/picks/", FPL_BASE_URL, entryId, gw);
-                        System.out.println("Trying higher gameweek " + gw + ": " + picksUrl);
-
-                        ResponseEntity<Map> response = restTemplate.getForEntity(picksUrl, Map.class);
-
-                        if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
-                            Map<String, Object> data = response.getBody();
-                            List<Map<String, Object>> picks = (List<Map<String, Object>>) data.get("picks");
-
-                            if (picks != null && !picks.isEmpty()) {
-                                teamData = data;
-                                gameweekUsed = gw;
-                                System.out.println(
-                                        "Found team data for gameweek " + gw + " with " + picks.size() + " players");
-                                break;
-                            }
-                        }
-                    } catch (Exception e) {
-                        System.out.println("Gameweek " + gw + " failed: " + e.getMessage());
-                        continue;
-                    }
-                }
-            }
-
-            if (teamData == null) {
-                throw new RuntimeException("Could not find team data for any gameweek");
-            }
-
-            // Extract picks
-            List<Map<String, Object>> picks = (List<Map<String, Object>>) teamData.get("picks");
-            System.out.println("Using team data from gameweek " + gameweekUsed + " with " + picks.size() + " players");
-
-            // Get user first
-            System.out.println("Looking for user with ID: " + userId);
-            Optional<User> userOpt = userRepository.findById(userId);
-            if (!userOpt.isPresent()) {
-                System.out.println("User not found in database. Available users:");
-                userRepository.findAll()
-                        .forEach(u -> System.out.println("  - User ID: " + u.getId() + ", Email: " + u.getEmail()));
-                throw new RuntimeException("User not found with ID: " + userId + ". Please register or log in first.");
-            }
-            User user = userOpt.get();
-            System.out.println("Found user: " + user.getEmail() + " (ID: " + user.getId() + ")");
-
-            // Get or create team for user
-            Team team = teamRepository.findByUserId(userId);
-            if (team == null) {
-                team = new Team();
-                team.setUser(user);
-                team.setName("FPL Team " + entryId + " (GW" + gameweekUsed + ")");
-                team.setBudget(100.0);
-                team = teamRepository.save(team);
-                System.out.println("Created new team: " + team.getId());
-            } else {
-                System.out.println("Found existing team: " + team.getId());
-                // Clear existing players
-                team.getPlayers().clear();
-            }
-
-            // Process each pick and add players to team
-            List<Player> teamPlayers = new ArrayList<>();
-            long totalPlayersInDb = playerRepository.count();
-            System.out.println("Total players in database: " + totalPlayersInDb);
-
-            for (Map<String, Object> pick : picks) {
-                Integer fplPlayerId = (Integer) pick.get("element");
-                Optional<Player> playerOpt = playerRepository.findByFplId(fplPlayerId.longValue());
-
-                if (playerOpt.isPresent()) {
-                    teamPlayers.add(playerOpt.get());
-                    System.out.println("Added player: " + playerOpt.get().getName() + " (FPL ID: " + fplPlayerId + ")");
-                } else {
-                    System.out.println("Warning: FPL player ID " + fplPlayerId + " not found in database");
-                    // Check if any players exist with similar IDs
-                    System.out.println("  Checking if database has any players...");
-                }
-            }
-
-            System.out.println(
-                    "Successfully matched " + teamPlayers.size() + " out of " + picks.size() + " players from FPL");
-
-            team.setPlayers(teamPlayers);
-
-            // Calculate remaining budget
-            double totalValue = teamPlayers.stream()
-                    .mapToDouble(Player::getValue)
-                    .sum();
-            team.setBudget(100.0 - totalValue);
-
-            team = teamRepository.save(team);
-            System.out
-                    .println("Team saved with " + team.getPlayers().size() + " players from gameweek " + gameweekUsed);
-
-            return team;
-
-        } catch (Exception e) {
-            throw new RuntimeException("Failed to import team from FPL: " + e.getMessage(), e);
+    /** Import failure with a message that is safe to show to the user. */
+    public static class FplImportException extends RuntimeException {
+        public FplImportException(String message) {
+            super(message);
         }
     }
 
-    private Integer getCurrentGameweek() {
+    @Transactional
+    public Team importTeamFromFpl(Long userId, Long entryId) {
+        if (entryId == null || entryId <= 0) {
+            throw new FplImportException("FPL entry ID must be a positive number");
+        }
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new FplImportException("User not found. Please log in again."));
+
+        int gameweek = currentGameweek();
+        List<Map<String, Object>> picks = fetchPicks(entryId, gameweek);
+        List<Player> squad = resolveSquad(picks);
+
+        Team team = teamRepository.findByUserId(userId);
+        if (team == null) {
+            team = new Team();
+            team.setUser(user);
+            team.setName("FPL Team " + entryId + " (GW" + gameweek + ")");
+        }
+        team.setPlayers(new ArrayList<>(squad));
+        team.setBudget(100.0 - squad.stream().mapToDouble(Player::getValue).sum());
+        Team saved = teamRepository.save(team);
+        log.info("Imported FPL entry {} gameweek {} into team {}", entryId, gameweek, saved.getId());
+        return saved;
+    }
+
+    /** Current gameweek from bootstrap-static {@code events[].is_current}. No guessing on failure. */
+    private int currentGameweek() {
+        Map<String, Object> body = getJson(FPL_BASE_URL + "/bootstrap-static/", "FPL game data");
+        if (body.get("events") instanceof List<?> events) {
+            for (Object item : events) {
+                if (item instanceof Map<?, ?> event && Boolean.TRUE.equals(event.get("is_current"))) {
+                    Long id = asPositiveLong(event.get("id"));
+                    if (id != null) {
+                        return id.intValue();
+                    }
+                }
+            }
+        }
+        throw new FplImportException("FPL has no current gameweek yet. Try again after the first deadline.");
+    }
+
+    private List<Map<String, Object>> fetchPicks(Long entryId, int gameweek) {
+        String url = String.format("%s/entry/%d/event/%d/picks/", FPL_BASE_URL, entryId, gameweek);
+        Map<String, Object> body = getJson(url, "FPL picks for gameweek " + gameweek);
+        if (!(body.get("picks") instanceof List<?> raw)) {
+            throw new FplImportException("FPL returned no picks for gameweek " + gameweek);
+        }
+        List<Map<String, Object>> picks = new ArrayList<>();
+        for (Object item : raw) {
+            if (!(item instanceof Map<?, ?> pick)) {
+                throw new FplImportException("FPL returned a malformed pick");
+            }
+            @SuppressWarnings("unchecked")
+            Map<String, Object> typed = (Map<String, Object>) pick;
+            picks.add(typed);
+        }
+        return picks;
+    }
+
+    /** Resolve picks to active-season players. Rejects partial, duplicate or unknown squads. */
+    private List<Player> resolveSquad(List<Map<String, Object>> picks) {
+        if (picks.size() != SQUAD_SIZE) {
+            throw new FplImportException(
+                    "Expected " + SQUAD_SIZE + " picks from FPL but received " + picks.size());
+        }
+        Set<Long> seen = new HashSet<>();
+        List<Long> missing = new ArrayList<>();
+        List<Long> wrongSeason = new ArrayList<>();
+        List<Player> squad = new ArrayList<>();
+        for (Map<String, Object> pick : picks) {
+            Long fplId = asPositiveLong(pick.get("element"));
+            if (fplId == null) {
+                throw new FplImportException("FPL returned a pick without a valid player ID");
+            }
+            if (!seen.add(fplId)) {
+                throw new FplImportException("FPL returned player " + fplId + " more than once");
+            }
+            Optional<Player> player = playerRepository.findByFplId(fplId);
+            if (player.isEmpty()) {
+                missing.add(fplId);
+            } else if (!currentSeason.equals(player.get().getSeason())) {
+                wrongSeason.add(fplId);
+            } else {
+                squad.add(player.get());
+            }
+        }
+        if (!missing.isEmpty()) {
+            throw new FplImportException("Players not found for FPL IDs " + missing
+                    + ". Refresh player data and try again.");
+        }
+        if (!wrongSeason.isEmpty()) {
+            throw new FplImportException("Players " + wrongSeason + " are not from the "
+                    + currentSeason + " season. Refresh player data and try again.");
+        }
+        if (squad.stream().map(Player::getId).distinct().count() != SQUAD_SIZE) {
+            throw new FplImportException("FPL picks resolved to duplicate players");
+        }
+        return squad;
+    }
+
+    private Map<String, Object> getJson(String url, String what) {
+        ResponseEntity<Map> response;
         try {
-            String bootstrapUrl = FPL_BASE_URL + "/bootstrap-static/";
-            ResponseEntity<Map> response = restTemplate.getForEntity(bootstrapUrl, Map.class);
-
-            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
-                Map<String, Object> data = response.getBody();
-                Map<String, Object> currentEvent = (Map<String, Object>) data.get("current-event");
-                if (currentEvent != null) {
-                    Integer gameweek = (Integer) currentEvent.get("id");
-                    System.out.println("Current gameweek from API: " + gameweek);
-                    return gameweek;
-                }
-            }
-        } catch (Exception e) {
-            System.out.println("Warning: Could not fetch current gameweek: " + e.getMessage());
+            response = restTemplate.getForEntity(url, Map.class);
+        } catch (RestClientException e) {
+            log.warn("FPL request failed for {}: {}", url, e.getMessage());
+            throw new FplImportException("Could not reach " + what + ". Your saved team was not changed.");
         }
-
-        // If we can't get it from API, try to determine by testing recent gameweeks
-        System.out.println("API failed, trying to determine current gameweek by testing recent weeks...");
-        for (int gw = 10; gw >= 1; gw--) {
-            try {
-                String testUrl = String.format("%s/entry/1/event/%d/picks/", FPL_BASE_URL, gw);
-                ResponseEntity<Map> testResponse = restTemplate.getForEntity(testUrl, Map.class);
-                if (testResponse.getStatusCode().is2xxSuccessful() && testResponse.getBody() != null) {
-                    System.out.println("Found valid gameweek: " + gw);
-                    return gw;
-                }
-            } catch (Exception e) {
-                continue;
-            }
+        if (response == null || !response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+            throw new FplImportException("Could not load " + what + ". Your saved team was not changed.");
         }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> body = response.getBody();
+        return body;
+    }
 
-        return 7; // Default fallback - we know gameweek 7 exists
+    private static Long asPositiveLong(Object value) {
+        if (value instanceof Integer || value instanceof Long || value instanceof Short) {
+            long id = ((Number) value).longValue();
+            return id > 0 ? id : null;
+        }
+        return null;
     }
 
     public List<PlayerDTO> getTeamPlayers(Long userId) {
