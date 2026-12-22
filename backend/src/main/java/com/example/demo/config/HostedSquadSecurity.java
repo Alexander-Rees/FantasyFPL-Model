@@ -12,7 +12,6 @@ import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
-import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -21,6 +20,8 @@ import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
@@ -30,8 +31,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class HostedSquadSecurity {
     private static final String PATH = "/api/v1/me/squad";
 
+    final RequestMatcher route = new AntPathRequestMatcher(PATH);
+
     @Bean
-    @Order(1)
     SecurityFilterChain squadSecurity(HttpSecurity http, JwtDecoder decoder,
             @Value("${HOSTED_FRONTEND_ORIGIN}") String origin) throws Exception {
         URI uri = URI.create(origin);
@@ -44,7 +46,7 @@ public class HostedSquadSecurity {
         cors.setAllowedHeaders(List.of("Authorization"));
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration(PATH, cors);
-        return http.securityMatcher(PATH)
+        return http.securityMatcher(route)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .cors(c -> c.configurationSource(source))
                 .oauth2ResourceServer(o -> o.jwt(j -> j.decoder(decoder)))
