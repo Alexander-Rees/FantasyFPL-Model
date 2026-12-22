@@ -1,0 +1,23 @@
+# Manual health-only trial after shared workspace cost review.
+services:
+  - type: web
+    name: fantasy-fpl-api
+    runtime: docker
+    branch: main
+    region: virginia
+    plan: free
+    autoDeployTrigger: 'off'
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile.hosted
+    healthCheckPath: /actuator/health/liveness
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: hosted
+      - key: HOSTED_SQUAD_ENABLED
+        value: 'false'
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false

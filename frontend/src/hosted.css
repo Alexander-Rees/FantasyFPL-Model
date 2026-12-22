@@ -1,0 +1,9 @@
+.hosted { max-width: 32rem; margin: 5vh auto; padding: 1.5rem; color: #162d32; background: white; border-radius: 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+.hosted small { color: #006451; font-weight: 800; letter-spacing: .14em; }
+.hosted h1 { margin: .25em 0; }
+.hosted input, .hosted button { font: inherit; border-radius: .5rem; padding: .75rem; }
+.hosted input { display: block; width: 100%; box-sizing: border-box; border: 1px solid #728589; margin: .25rem 0 1rem; }
+.hosted button { background: #00574a; color: white; border: 0; margin: .5rem .5rem .5rem 0; cursor: pointer; }
+.hosted ul { padding: 0; }
+.hosted li { display: flex; justify-content: space-between; gap: .75rem; border-top: 1px solid #dae4e4; padding: .6rem 0; }
+.hosted span { text-align: right; }

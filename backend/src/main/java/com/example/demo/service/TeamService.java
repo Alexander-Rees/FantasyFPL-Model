@@ -1,5 +1,6 @@
 package com.example.demo.service;
 
+import org.springframework.context.annotation.Profile;
 import com.example.demo.dto.CreateTeamDTO;
 import com.example.demo.model.Player;
 import com.example.demo.model.Team;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
+@Profile("!hosted")
 public class TeamService {
 
     @Autowired

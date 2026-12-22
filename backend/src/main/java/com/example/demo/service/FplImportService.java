@@ -1,5 +1,6 @@
 package com.example.demo.service;
 
+import org.springframework.context.annotation.Profile;
 import com.example.demo.dto.PlayerDTO;
 import com.example.demo.model.Player;
 import com.example.demo.model.Team;
@@ -17,6 +18,7 @@ import java.util.stream.Collectors;
 import java.util.Optional;
 
 @Service
+@Profile("!hosted")
 public class FplImportService {
 
     @Autowired

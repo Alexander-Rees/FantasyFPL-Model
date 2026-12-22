@@ -1,5 +1,6 @@
 package com.example.demo.service;
 
+import org.springframework.context.annotation.Profile;
 import com.example.demo.dto.PlayerDTO;
 import com.example.demo.model.Player;
 import com.example.demo.repository.PlayerRepository;
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
+@Profile("!hosted")
 public class PlayerDataService {
 
     private final PlayerRepository playerRepository;

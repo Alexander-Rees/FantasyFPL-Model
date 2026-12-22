@@ -1,0 +1,89 @@
+package com.example.demo.config;
+
+import java.net.URI;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.*;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+@Configuration
+@Profile("hosted")
+@ConditionalOnProperty(name = "hosted.squad.enabled", havingValue = "true")
+public class HostedSquadSecurity {
+    private static final String PATH = "/api/v1/me/squad";
+
+    @Bean
+    @Order(1)
+    SecurityFilterChain squadSecurity(HttpSecurity http, JwtDecoder decoder,
+            @Value("${HOSTED_FRONTEND_ORIGIN}") String origin) throws Exception {
+        URI uri = URI.create(origin);
+        if (uri.getHost() == null || !origin.equals("https://" + uri.getHost())) {
+            throw new IllegalArgumentException("Expected one HTTPS frontend origin");
+        }
+        CorsConfiguration cors = new CorsConfiguration();
+        cors.setAllowedOrigins(List.of(origin));
+        cors.setAllowedMethods(List.of("GET"));
+        cors.setAllowedHeaders(List.of("Authorization"));
+        var source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration(PATH, cors);
+        return http.securityMatcher(PATH)
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .cors(c -> c.configurationSource(source))
+                .oauth2ResourceServer(o -> o.jwt(j -> j.decoder(decoder)))
+                .authorizeHttpRequests(a -> a.requestMatchers(HttpMethod.GET, PATH).authenticated()
+                        .anyRequest().denyAll())
+                .build();
+    }
+
+    @Bean
+    JwtDecoder squadDecoder(@Value("${SUPABASE_ISSUER}") String issuer,
+            @Value("${SUPABASE_JWT_ALGORITHM:ES256}") SignatureAlgorithm algorithm,
+            RestTemplateBuilder builder) {
+        URI uri = URI.create(issuer);
+        if (uri.getHost() == null || !issuer.equals("https://" + uri.getHost() + "/auth/v1")
+                || (algorithm != SignatureAlgorithm.ES256 && algorithm != SignatureAlgorithm.RS256)) {
+            throw new IllegalArgumentException("Invalid Supabase issuer or algorithm");
+        }
+        var rest = builder.setConnectTimeout(Duration.ofSeconds(3)).setReadTimeout(Duration.ofSeconds(5)).build();
+        var decoder = NimbusJwtDecoder.withJwkSetUri(issuer + "/.well-known/jwks.json")
+                .jwsAlgorithm(algorithm).restOperations(rest).build();
+        decoder.setJwtValidator(validator(issuer));
+        return decoder;
+    }
+
+    static OAuth2TokenValidator<Jwt> validator(String issuer) {
+        return new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefaultWithIssuer(issuer),
+                new JwtClaimValidator<java.util.Collection<String>>("aud", aud -> aud != null && aud.contains("authenticated")),
+                new JwtClaimValidator<String>("role", "authenticated"::equals),
+                new JwtClaimValidator<Instant>("exp", exp -> exp != null && exp.isAfter(Instant.now())),
+                new JwtClaimValidator<String>("sub", HostedSquadSecurity::isUuid));
+    }
+
+    private static boolean isUuid(String subject) {
+        if (subject == null) return false;
+        try {
+            return UUID.fromString(subject).toString().equalsIgnoreCase(subject);
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+}
