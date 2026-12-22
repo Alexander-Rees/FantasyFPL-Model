@@ -69,6 +69,22 @@ class HostedSquadTest {
         mvc.perform(get(PATH).with(jwt().jwt(j -> j.subject(OWNER)))).andExpect(status().isForbidden());
     }
 
+    @Autowired java.util.List<org.springframework.security.web.SecurityFilterChain> chains;
+
+    @Test
+    void exactlyOneChainMatchesEachRouteRegardlessOfRegistrationOrder() throws Exception {
+        for (String path : java.util.List.of(PATH, "/api/v1/players", "/actuator/health/liveness")) {
+            for (String method : java.util.List.of("GET", "OPTIONS", "POST")) {
+                var request = new org.springframework.mock.web.MockHttpServletRequest(method, path);
+                request.setServletPath(path);
+                assertEquals(1, chains.stream().filter(chain -> chain.matches(request)).count(), path);
+            }
+        }
+        mvc.perform(get(PATH).header("Origin", "https://ui.example"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("Access-Control-Allow-Origin", "https://ui.example"));
+    }
+
     @Test
     void exactCorsAndNoLegacyApi() throws Exception {
         mvc.perform(options(PATH).header("Origin","https://ui.example")
