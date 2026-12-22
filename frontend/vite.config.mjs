@@ -1,5 +1,28 @@
 import { defineConfig, loadEnv, transformWithOxc } from 'vite';
 
+// The hosted release ships the original App, routes and components. Only the modules
+// that reach local services (origins, legacy auth, Flask news, the Python assistant) are
+// replaced at build time, so the hosted bundle cannot contain those requests at all.
+// Swaps apply to imports written inside src/ only, never to dependencies.
+const srcDir = new URL('./src/', import.meta.url).pathname;
+const relative = name => new RegExp(`^(?:\\.{1,2}/)+${name}(?:\\.js)?$`);
+const hostedSwaps = [
+  [relative('(?:routes/)?Routes'), 'HostedApp.jsx'],
+  [relative('origins'), 'origins.hosted.js'],
+  [relative('(?:actions/)?authActions'), 'actions/hostedAuthActions.js'],
+  [relative('(?:components/)?RAGChat'), 'components/hosted/RAGChatUnavailable.js'],
+  [relative('(?:components/)?News'), 'components/hosted/NewsUnavailable.js'],
+];
+const hostedSwap = () => ({
+  name: 'hosted-swap',
+  enforce: 'pre',
+  resolveId(id, importer) {
+    if (!importer || !importer.startsWith(srcDir)) return null;
+    const swap = hostedSwaps.find(([pattern]) => pattern.test(id));
+    return swap ? srcDir + swap[1] : null;
+  },
+});
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'REACT_APP_');
   // Vercel deployments use a single HTTPS backend. Local Compose keeps separate services.
@@ -24,12 +47,14 @@ export default defineConfig(({ mode }) => {
   }
   return {
     server: { port: 3000, strictPort: true },
-    resolve: hosted ? { alias: [{ find: /^\.\/App$/, replacement: new URL('./src/HostedApp.jsx', import.meta.url).pathname }] } : {},
-    define: hosted ? { 'process.env.HOSTED_CONFIG': JSON.stringify(client) } : Object.fromEntries(['API_BASE_URL', 'FLASK_API_URL', 'LLM_API_URL'].map(
-      key => [`process.env.REACT_APP_${key}`, JSON.stringify(env[`REACT_APP_${key}`] || '')]
-    )),
+    define: hosted ? { 'process.env.HOSTED_CONFIG': JSON.stringify(client) } : {
+      'process.env.HOSTED_CONFIG': 'null',
+      ...Object.fromEntries(['API_BASE_URL', 'FLASK_API_URL', 'LLM_API_URL'].map(
+        key => [`process.env.REACT_APP_${key}`, JSON.stringify(env[`REACT_APP_${key}`] || '')]
+      )),
+    },
     optimizeDeps: { rolldownOptions: { moduleTypes: { '.js': 'jsx' } } },
-    plugins: [{
+    plugins: [...(hosted ? [hostedSwap()] : []), {
       name: 'jsx-in-js',
       enforce: 'pre',
       transform(code, id) {

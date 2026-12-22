@@ -279,3 +279,8 @@
     font-size: 0.9rem;
   }
 }
+
+.login-form input, .password-input-container {
+  min-width: 0;
+  box-sizing: border-box;
+}

@@ -17,6 +17,9 @@ test('hosted bundle routes all browser requests to the configured API', async ()
   process.env.REACT_APP_LLM_API_URL = 'https://unused.example.org';
   const result = await build({ mode: 'hosted', logLevel: 'error', build: { write: false } });
   const js = result.output.filter(file => file.type === 'chunk').map(file => file.code).join('\n');
+  assert.match(js, /FPL AI Optimizer/);
+  assert.match(js, /team-table/);
+  assert.equal(/api\/v1\/auth|team\/import|team\/optimize|userId=/.test(js), false, "Hosted bundle includes a legacy API request");
   assert.match(js, /https:\/\/api\.example\.org/);
   assert.doesNotMatch(js, /localhost:(8081|5001|5002)|unused\.example\.org/);
 });

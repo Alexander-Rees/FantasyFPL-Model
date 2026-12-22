@@ -1,8 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { auth, apiOrigin } from './hostedClient';
-import './hosted.css';
+import { BrowserRouter, Routes, Route, Navigate, Link, useNavigate } from 'react-router-dom';
+import NewsUnavailable from './components/hosted/NewsUnavailable';
+import RAGChatUnavailable from './components/hosted/RAGChatUnavailable';
+import Login from './components/Login';
+import Dashboard from './components/Dashboard';
+import PlayerTable from './components/PlayerTable';
+import './components/TeamManagement.css';
+import './components/Login.css';
 
-function Squad({ token }) {
+export function Squad({ token }) {
   const [state, setState] = useState('loading');
   useEffect(() => {
     if (state !== 'loading') return;
@@ -23,7 +30,12 @@ function Squad({ token }) {
         if (response.ok) {
           const { players } = await response.json();
           if (active && !controller.signal.aborted) {
-            setState(Array.isArray(players) ? players : 'Unexpected squad response.');
+            const valid = Array.isArray(players) && players.every(player => player &&
+              Number.isSafeInteger(player.id) && typeof player.name === 'string' &&
+              ['string', 'undefined'].includes(typeof player.position) &&
+              ['string', 'undefined'].includes(typeof player.team)) &&
+              new Set(players.map(player => player.id)).size === players.length;
+            setState(valid ? players : 'Unexpected squad response.');
           }
           return;
         }
@@ -51,45 +63,51 @@ function Squad({ token }) {
   if (!Array.isArray(state)) return <><p role="alert">{state}</p>
     <button onClick={() => setState('loading')}>Retry</button></>;
   return <><p>{state.length ? state.length + ' saved picks' : 'No saved picks yet.'} · Read only</p>
-    <ul>{state.map(p => <li key={p.id}><strong>{p.name}</strong><span>{p.team} · {p.position}</span></li>)}</ul></>;
+    <p>Formation, bench order, captaincy, prices and predictions are unavailable.</p>
+    <PlayerTable players={state} readOnly />
+    <button className="optimize-btn" onClick={() => setState('loading')}>Refresh squad</button></>;
+
 }
 
-export default function HostedApp() {
+function HostedRoutes() {
+  const navigate = useNavigate();
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
   const [session, setSession] = useState(undefined);
   const [recovery, setRecovery] = useState(location.pathname === '/auth/recovery');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [logoutFailed, setLogoutFailed] = useState(false);
+  const signedOutLocally = useRef(false);
   useEffect(() => {
     const { data } = auth.onAuthStateChange((event, next) => {
-      if (event === 'PASSWORD_RECOVERY') setRecovery(true);
+      if (event === 'PASSWORD_RECOVERY') { setRecovery(true); setMessage(''); }
       if (event === 'SIGNED_OUT') setRecovery(false);
-      if (next && location.pathname !== '/team') history.replaceState(null, '', '/team');
-      setSession(next);
+      if (event === 'PASSWORD_RECOVERY') navigateRef.current('/auth/recovery', { replace: true });
+
+      setSession(signedOutLocally.current ? null : next);
     });
     return () => data.subscription.unsubscribe();
   }, []);
-  async function submit(event) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const email = form.get('email');
-    const password = form.get('password');
-    const reset = event.nativeEvent.submitter?.value === 'reset';
+  async function submit({ email, password }, reset = false) {
     if (reset && !email) return setMessage('Enter your email first.');
     setBusy(true);
     setMessage('');
+    if (!reset && !session) signedOutLocally.current = false;
     try {
       const { error } = reset ? await auth.resetPasswordForEmail(email, {
         redirectTo: location.origin + '/auth/recovery'
       }) : session ? await auth.updateUser({ password }) : await auth.signInWithPassword({ email, password });
       if (error) throw error;
       if (reset) setMessage('Check your email and open the recovery link in this browser.');
-      else setRecovery(false);
+      else { setRecovery(false); navigate('/team', { replace: true }); }
     } catch {
       setMessage('Unable to complete that request. Check your details and connection.');
+      if (!reset) throw new Error('Authentication failed');
     } finally { setBusy(false); }
   }
   async function logout() {
+    signedOutLocally.current = true;
     setLogoutFailed(false);
     setSession(null);
     setRecovery(false);
@@ -99,19 +117,44 @@ export default function HostedApp() {
       if (error) throw error;
     } catch { setLogoutFailed(true); setMessage('Sign-out failed. Reconnect and retry before leaving this device.'); }
   }
-  const updating = session && recovery;
-  return <main className="hosted">
-    <small>FANTASY FPL</small>
-    <h1>{updating ? 'New password' : session ? 'My squad' : 'Owner sign-in'}</h1>
-    {session === undefined ? <p>Checking session…</p> : session && !recovery
-      ? <Squad key={session.user.id} token={session.access_token} />
-      : <form onSubmit={submit}>
-        {!session && <label>Email<input name="email" type="email" autoComplete="email" required /></label>}
-        <label>Password<input name="password" type="password" autoComplete={updating ? 'new-password' : 'current-password'} required /></label>
-        <button disabled={busy}>{updating ? 'Save password' : 'Sign in'}</button>
-        {!session && <button value="reset" formNoValidate disabled={busy}>Reset password</button>}
-      </form>}
-    {message && <p role="status">{message}</p>}
-    {(session || logoutFailed) && <button onClick={logout}>Sign out</button>}
-  </main>;
+  const updating = Boolean(session && recovery);
+  const login = <Login hostedAuth={{ updating, busy, message,
+    signIn: fields => submit(fields), reset: email => submit({ email }, true) }} />;
+  const signOut = <button className="logout-btn" onClick={logout}>Sign out</button>;
+  const squad = session ? <div className="team-management">
+    <header className="team-header"><div className="user-info"><h2>My squad</h2></div>
+      <Link className="logout-btn" to="/dashboard">Dashboard</Link>
+      <Link className="logout-btn" to="/news">FPL News</Link>{signOut}</header>
+    <div className="team-content"><div className="tabs-container">
+      <div className="tabs"><span className="tab active">My Team</span>
+        <button className="tab" disabled>Optimized Predictions · Unavailable</button></div>
+      <section className="tab-content"><h3>My Team</h3>
+        <Squad key={session.user.id} token={session.access_token} />
+        <p>Import, optimization and AI advice are not available in this hosted release.</p>
+      </section></div></div></div> : <Navigate to="/login" replace />;
+  if (session === undefined) return <div className="login-container"><p role="status">Checking session…</p></div>;
+  if (logoutFailed) return <div className="login-container"><div className="login-form" role="alert">
+    <p>{message}</p><button className="login-btn" onClick={logout}>Sign out</button>
+  </div></div>;
+  if (recovery) return <>{login}{session && <div className="team-header">{signOut}</div>}</>;
+  return <>
+    <Routes>
+      <Route path="/login" element={session ? <Navigate to="/team" replace /> : login} />
+      <Route path="/auth/recovery" element={login} />
+      <Route path="/team" element={squad} />
+      <Route path="/" element={<Dashboard hostedSession={session} signOut={signOut} />} />
+      <Route path="/dashboard" element={session ? <Dashboard hostedSession={session} signOut={signOut} /> : <Navigate to="/login" replace />} />
+      {['/news', '/assistant'].map(path => <Route key={path} path={path} element={session
+        ? <div className="team-management"><h2>{path === '/news' ? 'FPL News' : 'AI Assistant'}</h2>
+          {path === '/news' ? <NewsUnavailable /> : <RAGChatUnavailable />}
+          <div className="team-header"><Link className="logout-btn" to="/team">My Team</Link>{signOut}</div></div>
+        : <Navigate to="/login" replace />} />)}
+      <Route path="*" element={<Navigate to="/login" replace />} />
+    </Routes>
+
+  </>;
+}
+
+export default function HostedApp() {
+  return <BrowserRouter><HostedRoutes /></BrowserRouter>;
 }

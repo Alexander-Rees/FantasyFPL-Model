@@ -4,7 +4,7 @@ import { loginUser } from '../actions/authActions';
 import { useNavigate } from 'react-router-dom';
 import './Login.css';
 
-const Login = () => {
+const Login = ({ hostedAuth }) => {
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -15,7 +15,8 @@ const Login = () => {
 
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  const { error } = useSelector(state => state.auth);
+  const localError = useSelector(state => state.auth.error);
+  const error = hostedAuth ? null : localError;
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -31,9 +32,9 @@ const Login = () => {
   const validateForm = () => {
     const newErrors = {};
 
-    if (!formData.email.trim()) {
+    if (!hostedAuth?.updating && !formData.email.trim()) {
       newErrors.email = 'Email is required';
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
+    } else if (!hostedAuth?.updating && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
       newErrors.email = 'Please enter a valid email address';
     }
 
@@ -54,10 +55,13 @@ const Login = () => {
 
     setIsLoading(true);
     try {
-      await dispatch(loginUser(formData));
-      navigate('/team');
+      if (hostedAuth) await hostedAuth.signIn(formData);
+      else {
+        await dispatch(loginUser(formData));
+        navigate('/team');
+      }
     } catch (err) {
-      console.error('Login failed:', err);
+      if (!hostedAuth) console.error('Login failed:', err);
     } finally {
       setIsLoading(false);
     }
@@ -67,25 +71,26 @@ const Login = () => {
     <div className="login-container">
       <div className="login-form">
         <div className="form-header">
-          <h2>Welcome Back</h2>
-          <p className="form-subtitle">Sign in to access your FPL team and AI insights</p>
+          <h2>{hostedAuth?.updating ? 'New password' : hostedAuth ? 'Owner sign-in' : 'Welcome Back'}</h2>
+          <p className="form-subtitle">{hostedAuth?.updating ? 'Choose a new password for your account' : hostedAuth ? 'Sign in to view your saved FPL squad' : 'Sign in to access your FPL team and AI insights'}</p>
         </div>
         
         <form noValidate onSubmit={handleSubmit} className="auth-form">
-          <div className="form-group">
+          {!hostedAuth?.updating && <div className="form-group">
             <label htmlFor="email">Email Address</label>
             <input
               type="email"
+              autoComplete="email"
               id="email"
               name="email"
               value={formData.email}
               onChange={handleChange}
               className={errors.email ? 'error' : ''}
               placeholder="Enter your email address"
-              disabled={isLoading}
+              disabled={isLoading || hostedAuth?.busy}
             />
             {errors.email && <span className="error-message">{errors.email}</span>}
-          </div>
+          </div>}
 
           <div className="form-group">
             <label htmlFor="password">Password</label>
@@ -93,18 +98,19 @@ const Login = () => {
               <input
                 type={showPassword ? 'text' : 'password'}
                 id="password"
+                autoComplete={hostedAuth?.updating ? "new-password" : "current-password"}
                 name="password"
                 value={formData.password}
                 onChange={handleChange}
                 className={errors.password ? 'error' : ''}
                 placeholder="Enter your password"
-                disabled={isLoading}
+                disabled={isLoading || hostedAuth?.busy}
               />
               <button
                 type="button"
                 className="password-toggle"
                 onClick={() => setShowPassword(!showPassword)}
-                disabled={isLoading}
+                disabled={isLoading || hostedAuth?.busy}
               >
                 {showPassword ? '👁️' : '👁️‍🗨️'}
               </button>
@@ -118,19 +124,23 @@ const Login = () => {
             </div>
           )}
 
-          <button type="submit" className="login-btn" disabled={isLoading}>
+          <button type="submit" className="login-btn" disabled={isLoading || hostedAuth?.busy}>
             {isLoading ? (
               <>
                 <span className="spinner"></span>
-                Signing In...
+                {hostedAuth?.updating ? 'Saving…' : 'Signing In...'}
               </>
             ) : (
-              'Sign In'
+              hostedAuth?.updating ? 'Save password' : 'Sign In'
             )}
           </button>
         </form>
 
-        <div className="register-link">
+        {hostedAuth ? <div className="register-link">
+          {!hostedAuth.updating && <button type="button" disabled={isLoading || hostedAuth.busy}
+            onClick={() => hostedAuth.reset(formData.email)}>Reset password</button>}
+          {hostedAuth.message && <p role="status">{hostedAuth.message}</p>}
+        </div> : <><div className="register-link">
           <p>Don't have an account? <a href="/register">Create one here</a></p>
         </div>
 
@@ -138,7 +148,7 @@ const Login = () => {
           <h4>Demo Account</h4>
           <p>Email: test2@test.com</p>
           <p>Password: (ask for demo password)</p>
-        </div>
+        </div></>}
       </div>
     </div>
   );
