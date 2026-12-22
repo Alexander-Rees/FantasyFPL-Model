@@ -3,6 +3,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import { logoutUser } from '../actions/authActions';
 import { Link } from 'react-router-dom';
 import RAGChat from './RAGChat';
+import PlayerTable from './PlayerTable';
 import './TeamManagement.css';
 
 import { apiOrigin } from "../origins";
@@ -320,32 +321,7 @@ const TeamManagement = () => {
                 {loading ? (
                   <div className="loading">Loading team data...</div>
                 ) : teamData && teamData.length > 0 ? (
-                  <div className="team-table-container">
-                    <table className="team-table">
-                      <thead>
-                        <tr>
-                          <th>Name</th>
-                          <th>Position</th>
-                          <th>Team</th>
-                          <th>Value</th>
-                          <th>Total Points</th>
-                          <th>Predicted Points</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {teamData.map((player, index) => (
-                          <tr key={player.id || index}>
-                            <td className="player-name-cell">{player.name}</td>
-                            <td>{player.position}</td>
-                            <td>{player.team}</td>
-                            <td>£{player.value}m</td>
-                            <td>{player.totalPoints}</td>
-                            <td>{player.predictedPoints > 0 ? player.predictedPoints.toFixed(1) : '-'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <PlayerTable players={teamData} />
                 ) : (
                   <div className="no-team">
                     <p>No team imported yet. Use the form above to import your FPL team.</p>

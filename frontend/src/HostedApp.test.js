@@ -1,15 +1,19 @@
 import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import HostedApp from './HostedApp';
+import HostedRoutes from './HostedApp';
+import { Provider } from 'react-redux';
+import store from './store';
 import { auth } from './hostedClient';
 
 jest.mock('./hostedClient', () => ({
   apiOrigin: 'https://api.example.org',
   auth: { onAuthStateChange: jest.fn(), signOut: jest.fn(), signInWithPassword: jest.fn() }
 }));
+const HostedApp = () => <Provider store={store}><HostedRoutes /></Provider>;
 let notify;
 const owner = { user: { id: 'one' }, access_token: 'test-token' };
 beforeEach(() => {
+  jest.clearAllMocks();
   history.replaceState(null, '', '/team');
   auth.onAuthStateChange.mockImplementation(callback => {
     notify = callback;
@@ -61,4 +65,115 @@ test('recovery callbacks do not fetch the squad', () => {
   act(() => notify('PASSWORD_RECOVERY', owner));
   expect(screen.getByText('Save password')).toBeVisible();
   expect(fetch).not.toHaveBeenCalled();
+});
+
+test('original table shows 15 picks without inventing metadata', async () => {
+  const players = Array.from({ length: 15 }, (_, i) => ({ id: i + 1, name: `Player ${i + 1}`, position: 'MID', team: 'Fixture FC' }));
+  fetch.mockResolvedValue({ ok: true, json: async () => ({ players }) });
+  render(<HostedApp />);
+  act(() => notify('SIGNED_IN', owner));
+  expect(await screen.findByText(/15 saved picks/)).toBeVisible();
+  expect(screen.getAllByRole('row')).toHaveLength(16);
+  expect(screen.getAllByRole('columnheader').map(el => el.textContent)).toEqual(['Name', 'Position', 'Team']);
+  expect(screen.getByText(/Optimized Predictions/)).toBeDisabled();
+  expect(screen.queryByText('Import Team')).toBeNull();
+});
+
+test.each([[401, /Session expired/], [403, /not linked/], [404, /Squad unavailable/]])(
+  'HTTP %s fails without retrying', async (status, message) => {
+    fetch.mockResolvedValue({ status });
+    render(<HostedApp />);
+    act(() => notify('SIGNED_IN', owner));
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  }
+);
+
+test('empty squad refresh uses renewed bearer', async () => {
+  fetch.mockResolvedValue({ ok: true, json: async () => ({ players: [] }) });
+  render(<HostedApp />);
+  act(() => notify('SIGNED_IN', owner));
+  expect(await screen.findByText(/No saved picks yet/)).toBeVisible();
+  act(() => notify('TOKEN_REFRESHED', { ...owner, access_token: 'renewed-test-token' }));
+  fireEvent.click(screen.getByText('Refresh squad'));
+  expect(await screen.findByText(/No saved picks yet/)).toBeVisible();
+  expect(fetch).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({
+    headers: { Authorization: 'Bearer renewed-test-token' }
+  }));
+});
+
+test('auth identity changes immediately discard the previous squad', async () => {
+  fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ players: [{ id: 1, name: 'Private pick' }] }) })
+    .mockReturnValueOnce(new Promise(() => {}));
+  render(<HostedApp />);
+  act(() => notify('SIGNED_IN', owner));
+  expect(await screen.findByText('Private pick')).toBeVisible();
+  act(() => notify('TOKEN_REFRESHED', { ...owner, user: { id: 'two' } }));
+  expect(screen.queryByText('Private pick')).toBeNull();
+  expect(screen.getByText('Cancel')).toBeVisible();
+});
+
+test('recovery sends reset and updates password through Supabase only', async () => {
+  auth.resetPasswordForEmail = jest.fn().mockResolvedValue({ error: null });
+  auth.updateUser = jest.fn().mockResolvedValue({ error: null });
+  fetch.mockReturnValue(new Promise(() => {}));
+  render(<HostedApp />);
+  fireEvent.change(screen.getByLabelText('Email Address'), { target: { value: 'owner@example.org' } });
+  await act(async () => fireEvent.click(screen.getByText('Reset password')));
+  expect(auth.resetPasswordForEmail).toHaveBeenCalledWith('owner@example.org', { redirectTo: 'http://localhost/auth/recovery' });
+  act(() => notify('PASSWORD_RECOVERY', owner));
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fixture-password' } });
+  await act(async () => fireEvent.click(screen.getByText('Save password')));
+  expect(auth.updateUser).toHaveBeenCalledWith({ password: 'fixture-password' });
+});
+
+test('sign-out failure hides picks and permits retry', async () => {
+  fetch.mockResolvedValue({ ok: true, json: async () => ({ players: [{ id: 1, name: 'Private pick' }] }) });
+  auth.signOut.mockResolvedValueOnce({ error: new Error('offline') }).mockResolvedValueOnce({ error: null });
+  render(<HostedApp />);
+  act(() => notify('SIGNED_IN', owner));
+  expect(await screen.findByText('Private pick')).toBeVisible();
+  await act(async () => fireEvent.click(screen.getByText('Sign out')));
+  expect(screen.queryByText('Private pick')).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('Sign-out failed');
+  await act(async () => fireEvent.click(screen.getByText('Sign out')));
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('dashboard navigation does not re-subscribe or call legacy services', async () => {
+  fetch.mockResolvedValue({ ok: true, json: async () => ({ players: [] }) });
+  render(<HostedApp />);
+  act(() => notify('SIGNED_IN', owner));
+  await screen.findByText(/No saved picks yet/);
+  fireEvent.click(screen.getByText('Dashboard'));
+  expect(screen.getByRole('heading', { name: 'FPL AI Optimizer' })).toBeVisible();
+  expect(screen.queryByText('Sign Up')).toBeNull();
+  act(() => notify('SIGNED_IN', owner));
+  expect(location.pathname).toBe('/dashboard');
+  expect(screen.getByText('Sign out')).toBeVisible();
+  fireEvent.click(screen.getByText('Manage My Team'));
+  expect(await screen.findByText(/No saved picks yet/)).toBeVisible();
+  expect(auth.onAuthStateChange).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls.every(([url]) => url.endsWith('/api/v1/me/squad'))).toBe(true);
+});
+
+test('malformed squad is rejected without rendering partial data', async () => {
+  fetch.mockResolvedValue({ ok: true, json: async () => ({ players: [null] }) });
+  render(<HostedApp />);
+  act(() => notify('SIGNED_IN', owner));
+  expect(await screen.findByText('Unexpected squad response.')).toBeVisible();
+  expect(screen.queryByRole('table')).toBeNull();
+});
+
+test('late session events cannot restore picks after failed sign-out', async () => {
+  fetch.mockResolvedValue({ ok: true, json: async () => ({ players: [] }) });
+  auth.signOut.mockResolvedValueOnce({ error: new Error('offline') });
+  render(<HostedApp />);
+  act(() => notify('SIGNED_IN', owner));
+  await screen.findByText(/No saved picks yet/);
+  await act(async () => fireEvent.click(screen.getByText('Sign out')));
+  const requests = fetch.mock.calls.length;
+  act(() => notify('TOKEN_REFRESHED', owner));
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(requests);
 });

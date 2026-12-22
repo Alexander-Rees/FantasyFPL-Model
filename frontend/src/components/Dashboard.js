@@ -3,9 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import './Dashboard.css';
 
-const Dashboard = () => {
+const Dashboard = (props) => {
+  const hosted = Object.prototype.hasOwnProperty.call(props, "hostedSession");
   const navigate = useNavigate();
-  const { user, isAuthenticated } = useSelector(state => state.auth);
+  const localAuth = useSelector(state => state.auth);
+  const { user, isAuthenticated } = hosted ? { user: null, isAuthenticated: Boolean(props.hostedSession) } : localAuth;
 
   const handleTeamView = () => {
     navigate('/team');
@@ -25,33 +27,34 @@ const Dashboard = () => {
         <div className="hero-content">
           <h1 className="hero-title">FPL AI Optimizer</h1>
           <p className="hero-subtitle">
-            Get AI-powered team optimization and transfer suggestions for your Fantasy Premier League team
+            {hosted ? 'View your saved Fantasy Premier League squad securely' : 'Get AI-powered team optimization and transfer suggestions for your Fantasy Premier League team'}
           </p>
           
           {isAuthenticated ? (
             <div className="authenticated-actions">
-              <p className="welcome-text">Welcome back, {user?.name || 'User'}!</p>
+              <p className="welcome-text">{hosted ? 'Welcome back!' : `Welcome back, ${user?.name || 'User'}!`}</p>
               <button className="cta-button primary" onClick={handleTeamView}>
                 Manage My Team
               </button>
               <button className="cta-button secondary" onClick={() => navigate('/news')}>
                 FPL News
               </button>
+              {props.signOut}
             </div>
           ) : (
             <div className="auth-actions">
               <button className="cta-button primary" onClick={handleLogin}>
                 Login
               </button>
-              <button className="cta-button secondary" onClick={handleRegister}>
+              {!hosted && <button className="cta-button secondary" onClick={handleRegister}>
                 Sign Up
-              </button>
+              </button>}
             </div>
           )}
         </div>
       </div>
 
-      <div className="features-section">
+      {!hosted && <><div className="features-section">
         <div className="container">
           <h2 className="features-title">Why Choose FPL AI Optimizer?</h2>
           <div className="features-grid">
@@ -106,7 +109,7 @@ const Dashboard = () => {
             </div>
           </div>
         </div>
-      </div>
+      </div></>}
     </div>
   );
 };
