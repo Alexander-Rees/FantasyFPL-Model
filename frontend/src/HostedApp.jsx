@@ -5,11 +5,13 @@ import NewsUnavailable from './components/hosted/NewsUnavailable';
 import RAGChatUnavailable from './components/hosted/RAGChatUnavailable';
 import Login from './components/Login';
 import Dashboard from './components/Dashboard';
+import FplPreview from './components/hosted/FplPreview';
 import PlayerTable from './components/PlayerTable';
 import './components/TeamManagement.css';
 import './components/Login.css';
 
 export function Squad({ token }) {
+  const [previewEnabled, setPreviewEnabled] = useState(false);
   const [state, setState] = useState('loading');
   useEffect(() => {
     if (state !== 'loading') return;
@@ -28,13 +30,14 @@ export function Squad({ token }) {
         });
         if (!active || controller.signal.aborted) return;
         if (response.ok) {
-          const { players } = await response.json();
+          const { players, previewEnabled: available } = await response.json();
           if (active && !controller.signal.aborted) {
             const valid = Array.isArray(players) && players.every(player => player &&
               Number.isSafeInteger(player.id) && typeof player.name === 'string' &&
               ['string', 'undefined'].includes(typeof player.position) &&
               ['string', 'undefined'].includes(typeof player.team)) &&
               new Set(players.map(player => player.id)).size === players.length;
+            setPreviewEnabled(available === true);
             setState(valid ? players : 'Unexpected squad response.');
           }
           return;
@@ -62,10 +65,11 @@ export function Squad({ token }) {
     <button onClick={() => setState('Loading cancelled.')}>Cancel</button></>;
   if (!Array.isArray(state)) return <><p role="alert">{state}</p>
     <button onClick={() => setState('loading')}>Retry</button></>;
-  return <><p>{state.length ? state.length + ' saved picks' : 'No saved picks yet.'} · Read only</p>
-    <p>Formation, bench order, captaincy, prices and predictions are unavailable.</p>
+  return <>{previewEnabled && <FplPreview token={token} />}
+    <h3>Saved squad</h3><p>{state.length ? state.length + ' saved picks' : 'No saved picks yet.'} · Read only</p>
+    <p>This saved list may be out of date. Reloading it does not fetch FPL picks.</p>
     <PlayerTable players={state} readOnly />
-    <button className="optimize-btn" onClick={() => setState('loading')}>Refresh squad</button></>;
+    <button className="optimize-btn" onClick={() => setState('loading')}>Reload saved squad</button></>;
 
 }
 
@@ -128,7 +132,7 @@ function HostedRoutes() {
     <div className="team-content"><div className="tabs-container">
       <div className="tabs"><span className="tab active">My Team</span>
         <button className="tab" disabled>Optimized Predictions · Unavailable</button></div>
-      <section className="tab-content"><h3>My Team</h3>
+      <section className="tab-content">
         <Squad key={session.user.id} token={session.access_token} />
         <p>Import, optimization and AI advice are not available in this hosted release.</p>
       </section></div></div></div> : <Navigate to="/login" replace />;

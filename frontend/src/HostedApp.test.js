@@ -95,7 +95,7 @@ test('empty squad refresh uses renewed bearer', async () => {
   act(() => notify('SIGNED_IN', owner));
   expect(await screen.findByText(/No saved picks yet/)).toBeVisible();
   act(() => notify('TOKEN_REFRESHED', { ...owner, access_token: 'renewed-test-token' }));
-  fireEvent.click(screen.getByText('Refresh squad'));
+  fireEvent.click(screen.getByText('Reload saved squad'));
   expect(await screen.findByText(/No saved picks yet/)).toBeVisible();
   expect(fetch).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({
     headers: { Authorization: 'Bearer renewed-test-token' }
@@ -176,4 +176,25 @@ test('late session events cannot restore picks after failed sign-out', async () 
   act(() => notify('TOKEN_REFRESHED', owner));
   expect(screen.queryByRole('table')).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(requests);
+});
+
+test('owner can preview a published gameweek without changing saved picks', async () => {
+  const players = Array.from({length: 15}, (_, i) => ({id: i+1, slot: i+1, name: 'Pick '+(i+1),
+    position: 'MID', team: 'FC', captain: i===0, viceCaptain: i===1}));
+  fetch.mockResolvedValueOnce({ok:true,json:async()=>({players:[],previewEnabled:true})})
+    .mockResolvedValueOnce({ok:true,json:async()=>({players,gameweek:12,bank:1.5})})
+    .mockResolvedValueOnce({status:403});
+  render(<HostedApp />);
+  act(() => notify('SIGNED_IN',owner));
+  fireEvent.change(await screen.findByLabelText('FPL entry ID'),{target:{value:'123'}});
+  fireEvent.click(screen.getByText('Preview picks'));
+  expect(await screen.findByText('Pick 1 (C)')).toBeVisible();
+  expect(screen.getByText('Pick 2 (VC)')).toBeVisible();
+  expect(screen.getByText(/Gameweek 12/)).toBeVisible();
+  expect(screen.getByText(/No saved picks/)).toBeVisible();
+  expect(fetch.mock.calls[1][0]).toBe('https://api.example.org/api/v1/me/squad/preview');
+  expect(fetch.mock.calls[1][1].headers).toEqual({Authorization:'Bearer test-token','X-FPL-Entry-ID':'123'});
+  fireEvent.click(screen.getByText('Preview picks'));
+  expect(await screen.findByText(/Preview access denied/)).toBeVisible();
+  expect(screen.queryByText('Pick 1 (C)')).toBeNull();
 });

@@ -24,7 +24,12 @@ public class HostedSquadController {
     }
 
     record Player(long id, String name, String position, String team) {}
-    record Squad(List<Player> players) {}
+    @org.springframework.beans.factory.annotation.Value("${HOSTED_FPL_PREVIEW_ENABLED:false}")
+    private boolean previewEnabled;
+
+    record Squad(List<Player> players,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+            boolean previewEnabled) {}
 
     @GetMapping("/api/v1/me/squad")
     public ResponseEntity<Squad> squad(@AuthenticationPrincipal Jwt jwt) {
@@ -42,6 +47,6 @@ public class HostedSquadController {
                 UUID.fromString(jwt.getSubject()));
         if (rows.isEmpty()) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         rows.removeIf(java.util.Objects::isNull);
-        return ResponseEntity.ok(new Squad(rows));
+        return ResponseEntity.ok(new Squad(rows, previewEnabled));
     }
 }

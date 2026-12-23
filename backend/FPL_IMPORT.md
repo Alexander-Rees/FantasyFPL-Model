@@ -1,6 +1,14 @@
 # FPL squad import · design notes and proposals
 
-Status: local (non-hosted) profile only. Hosted import stays disabled. Nothing here is a migration.
+The hosted profile supports an optional read-only preview. Only local development can replace a team. Nothing here is a migration.
+
+## Hosted preview
+
+Build the owner image with `SQUAD=true` and run with `HOSTED_SQUAD_ENABLED=true`. Set `HOSTED_FPL_PREVIEW_ENABLED=true` at runtime to advertise `previewEnabled` on the existing squad read. Omission disables previews. No additional database grants are required.
+
+The browser sends a bearer token and a numeric `X-FPL-Entry-ID` header to `GET /api/v1/me/squad/preview`. The API verifies the owner mapping before fetching public gameweek data. Each instance admits one preview per owner per 30 seconds. Restarting clears this limit. Error responses include 429 with Retry-After for local throttling.
+
+The result uses public FPL element IDs from the same bootstrap roster as the current gameweek. It contains no local player IDs. Post-deadline transfers may be absent. The preview has no write path. Before enabling persistence, revalidate the season and roster against local data, require confirmation tied to a specific snapshot and team revision, and retain an undo record.
 
 ## Flow
 
@@ -64,7 +72,7 @@ Before enabling hosted import: owner-scoped route from the verified subject (no 
 ## Limitations
 
 - No retries or backoff; the owner retries manually.
-- Response bodies are read fully into memory (bootstrap-static is about 1–2 MB); no size cap.
+- The configured client caps bootstrap at 8 MiB and picks at 128 KiB. JSON parsing still requires memory beyond the response size.
 - Connect timeout is configured but only connection refusal is tested; an unroutable-host test would be slow and flaky.
 - Club limit (max 3) is not checked: FPL allows it after real-world transfers.
 - Pre-season (no current gameweek) imports are refused.

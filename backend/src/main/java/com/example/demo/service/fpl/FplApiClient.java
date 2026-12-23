@@ -10,7 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
-import org.springframework.context.annotation.Profile;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
@@ -30,7 +30,6 @@ import java.time.Duration;
  * response bodies or exception messages, which can embed response bodies.
  */
 @Component
-@Profile("!hosted")
 public class FplApiClient {
 
     private static final Logger log = LoggerFactory.getLogger(FplApiClient.class);
@@ -44,7 +43,36 @@ public class FplApiClient {
             @Value("${fpl.api.base-url:https://fantasy.premierleague.com/api}") String baseUrl,
             @Value("${fpl.api.connect-timeout:5s}") Duration connectTimeout,
             @Value("${fpl.api.read-timeout:10s}") Duration readTimeout) {
-        this(builder.setConnectTimeout(connectTimeout).setReadTimeout(readTimeout).build(), objectMapper, baseUrl);
+        this(builder.setConnectTimeout(connectTimeout).setReadTimeout(readTimeout)
+                .additionalInterceptors((request, bytes, execution) -> {
+                    var response = execution.execute(request, bytes);
+                    int limit = request.getURI().getPath().endsWith("/picks/") ? 128 * 1024 : 8 * 1024 * 1024;
+                    return new org.springframework.http.client.ClientHttpResponse() {
+                        public org.springframework.http.HttpStatusCode getStatusCode() throws java.io.IOException {
+                            return response.getStatusCode();
+                        }
+                        public String getStatusText() throws java.io.IOException { return response.getStatusText(); }
+                        public org.springframework.http.HttpHeaders getHeaders() { return response.getHeaders(); }
+                        public java.io.InputStream getBody() throws java.io.IOException {
+                            return new java.io.FilterInputStream(response.getBody()) {
+                                int remaining = limit;
+                                private int count(int n) throws java.io.IOException {
+                                    if (n > 0 && (remaining -= n) < 0) throw new java.io.IOException("FPL body too large");
+                                    return n;
+                                }
+                                public int read() throws java.io.IOException {
+                                    int b = super.read();
+                                    if (b >= 0) count(1);
+                                    return b;
+                                }
+                                public int read(byte[] b, int off, int len) throws java.io.IOException {
+                                    return count(super.read(b, off, Math.min(len, remaining + 1)));
+                                }
+                            };
+                        }
+                        public void close() { response.close(); }
+                    };
+                }).build(), objectMapper, baseUrl);
     }
 
     /** For tests and callers that supply a pre-configured RestTemplate. */
@@ -54,7 +82,12 @@ public class FplApiClient {
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
     }
 
-    /** Current gameweek from bootstrap-static. Never guesses. */
+    public FplPreview preview(long entryId) {
+        JsonNode data = get(baseUrl + "/bootstrap-static/", "bootstrap", "FPL game data");
+        int week = FplResponseParser.currentGameweek(data);
+        return FplPreview.from(data, fetchPicks(entryId, week));
+    }
+
     public int currentGameweek() {
         return FplResponseParser.currentGameweek(get(baseUrl + "/bootstrap-static/", "bootstrap", "FPL game data"));
     }

@@ -203,6 +203,13 @@ class FplApiClientHttpTest {
         assertNull(ex.getCause());
     }
 
+    @Test
+    void oversizedPicksFailBeforeParsing() {
+        body = " ".repeat(140000) + "{}";
+        assertEquals(Reason.UPSTREAM_ERROR, assertThrows(FplImportException.class,
+                () -> client.fetchPicks(ENTRY_ID, 7)).getReason());
+    }
+
     private FplApiClient client(Duration timeout) {
         return new FplApiClient(new RestTemplateBuilder(), new ObjectMapper(),
                 "http://127.0.0.1:" + server.getAddress().getPort() + "/api/", timeout, timeout);

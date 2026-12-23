@@ -73,7 +73,7 @@ class HostedSquadTest {
 
     @Test
     void exactlyOneChainMatchesEachRouteRegardlessOfRegistrationOrder() throws Exception {
-        for (String path : java.util.List.of(PATH, "/api/v1/players", "/actuator/health/liveness")) {
+        for (String path : java.util.List.of(PATH, PATH + "/preview", "/api/v1/players", "/actuator/health/liveness")) {
             for (String method : java.util.List.of("GET", "OPTIONS", "POST")) {
                 var request = new org.springframework.mock.web.MockHttpServletRequest(method, path);
                 request.setServletPath(path);
@@ -92,6 +92,9 @@ class HostedSquadTest {
                 .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin","https://ui.example"));
         mvc.perform(options(PATH).header("Origin","https://other.example").header("Access-Control-Request-Method","GET"))
                 .andExpect(status().isForbidden());
+        mvc.perform(get(PATH + "/preview")).andExpect(status().isUnauthorized());
+        mvc.perform(get(PATH + "/preview").with(jwt().jwt(j -> j.subject(OWNER))))
+                .andExpect(status().isNotFound());
         mvc.perform(post(PATH).with(jwt())).andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/players").with(jwt())).andExpect(status().isForbidden());
     }
