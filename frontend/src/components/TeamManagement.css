@@ -773,3 +773,7 @@
   .saved-squad-table th, .saved-squad-table td { padding: 10px 4px; font-size: 0.85rem; }
   .saved-squad-table th:first-child { width: 38%; }
 }
+
+.fpl-preview { border-bottom: 1px solid #e1e5e9; padding-bottom: 20px; }
+.fpl-preview form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.fpl-preview input { padding: 10px; max-width: 10em; border: 1px solid #667eea; border-radius: 6px; }

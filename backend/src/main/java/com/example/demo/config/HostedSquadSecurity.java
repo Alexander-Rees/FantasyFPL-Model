@@ -31,7 +31,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class HostedSquadSecurity {
     private static final String PATH = "/api/v1/me/squad";
 
-    final RequestMatcher route = new AntPathRequestMatcher(PATH);
+    private static final String PREVIEW = PATH + "/preview";
+    final RequestMatcher route = new org.springframework.security.web.util.matcher.OrRequestMatcher(
+            new AntPathRequestMatcher(PATH), new AntPathRequestMatcher(PREVIEW));
 
     @Bean
     SecurityFilterChain squadSecurity(HttpSecurity http, JwtDecoder decoder,
@@ -43,14 +45,15 @@ public class HostedSquadSecurity {
         CorsConfiguration cors = new CorsConfiguration();
         cors.setAllowedOrigins(List.of(origin));
         cors.setAllowedMethods(List.of("GET"));
-        cors.setAllowedHeaders(List.of("Authorization"));
+        cors.setAllowedHeaders(List.of("Authorization", "X-FPL-Entry-ID"));
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration(PATH, cors);
+        source.registerCorsConfiguration(PREVIEW, cors);
         return http.securityMatcher(route)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .cors(c -> c.configurationSource(source))
                 .oauth2ResourceServer(o -> o.jwt(j -> j.decoder(decoder)))
-                .authorizeHttpRequests(a -> a.requestMatchers(HttpMethod.GET, PATH).authenticated()
+                .authorizeHttpRequests(a -> a.requestMatchers(HttpMethod.GET, PATH, PREVIEW).authenticated()
                         .anyRequest().denyAll())
                 .build();
     }
