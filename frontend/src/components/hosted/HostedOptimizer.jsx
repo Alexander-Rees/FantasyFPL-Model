@@ -69,7 +69,7 @@ function Freshness({ season, version, gameweek, publishedAt }) {
 function Result({ job, outdated }) {
   const { result } = job;
   const { currentLineupPoints: current, currentSquadBestPoints: best } = result.comparison;
-  const baseline = current ?? best;
+  const baseline = current ?? (result.mode === 'LINEUP' ? null : best);
   const change = baseline === null ? null : result.predictedPoints - baseline;
   const row = p => ({ ...p, value: p.priceTenths === null ? null : p.priceTenths / 10 });
   const marked = p => ({ ...row(p),
@@ -95,6 +95,7 @@ function Result({ job, outdated }) {
         publishedAt={job.predictionsPublishedAt} />
       <p>Optimized {when(job.finishedAt)}. Points count the captain twice. This is a suggestion only. Your saved
         squad and official FPL team stay unchanged.</p>
+      {baseline === null && <p>Your current lineup is not saved here, so there is nothing to compare this with.</p>}
       {result.mode === 'TRANSFERS' && result.transfers.length === 0 && <p>No transfer improves this team enough to suggest it.</p>}
       {result.budget?.saleValues && <p>Sales use listed prices. FPL may pay you less for players who have risen in price.</p>}
       <p>Injury and availability news is not recorded here. Check it before the deadline.

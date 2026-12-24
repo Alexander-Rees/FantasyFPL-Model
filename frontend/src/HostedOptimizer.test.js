@@ -25,7 +25,8 @@ const finished = extra => job('completed', { finishedAt: '2030-01-01T00:00:00Z',
   startingXi: Array.from({ length: 11 }, (_, i) => player(i + 1, 'MID', { predictedPoints: i ? 4 : 0 })),
   bench: [player(12, 'GK'), player(13, 'DEF'), player(14, 'MID'), player(15, 'FWD', { priceTenths: null })],
   captainId: 2, viceCaptainId: 3, predictedPoints: 44, comparison: { currentLineupPoints: 40, currentSquadBestPoints: 42 },
-  transfers: [{ out: player(99, 'MID'), in: player(2, 'MID'), costTenths: 5 }],
+  transfers: [{ out: player(99, 'MID'), in: player(2, 'MID'), costTenths: 5 },
+    { out: player(98, 'MID'), in: player(3, 'MID'), costTenths: -26 }],
   budget: { limitTenths: 1000, squadValueTenths: 990, remainingTenths: 10, bankTenths: 15, bankSource: 'REQUEST',
     saleValues: 'LISTED_PRICE_ESTIMATE' },
   data: { unusablePlayers: 7, availability: 'NOT_RECORDED' } }, ...extra });
@@ -92,6 +93,7 @@ test('My Team button submits the current settings and shows the full result', as
   expect(screen.getByText('Vice-Captain: Player 3')).toBeVisible();
   expect(screen.getByText('Player 2 (C)')).toBeVisible();
   expect(screen.getByText('£0.5M')).toBeVisible();
+  expect(screen.getByText('-£2.6M')).toBeVisible();
   expect(screen.getByText(/Sales use listed prices/)).toBeVisible();
   expect(screen.getByText(/gameweek not recorded/)).toHaveTextContent('publish time not recorded');
   const [xi, bench] = screen.getAllByRole('table').filter(table => table.classList.contains('lineup-table'));
@@ -124,6 +126,17 @@ test('a saved bank is offered and a new squad sends its budget in tenths', async
   fireEvent.change(screen.getByLabelText('Budget (M):'), { target: { value: '99.9' } });
   await optimize();
   expect(JSON.parse(calls('POST optimizations')[0][1].body)).toMatchObject({ mode: 'NEW_SQUAD', budgetTenths: 999 });
+});
+
+test('a lineup is not compared with itself when the current one is unknown', async () => {
+  const lineup = finished();
+  Object.assign(lineup.result, { mode: 'LINEUP', transfers: [], budget: undefined,
+    comparison: { currentLineupPoints: null, currentSquadBestPoints: 44 } });
+  handlers['GET optimizations'] = () => reply(200, { ...context, latestJob: lineup });
+  await open();
+  expect(screen.getByText('44.0 pts')).toBeVisible();
+  expect(screen.queryByText('Change:')).toBeNull();
+  expect(screen.getByText(/current lineup is not saved/)).toBeVisible();
 });
 
 test('a reload resumes the running job without submitting again', async () => {

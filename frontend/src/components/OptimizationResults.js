@@ -46,7 +46,7 @@ export default function OptimizationResults({ result, summary, exact = false, ch
           </div>
           <div className="transfer-cost">
             <span className="cost-label">Cost:</span>
-            <span className="cost-value">£{transfer.cost?.toFixed(1)}M</span>
+            <span className="cost-value">{transfer.cost < 0 && '-'}£{Math.abs(transfer.cost).toFixed(1)}M</span>
           </div>
         </div>)}
       </div>

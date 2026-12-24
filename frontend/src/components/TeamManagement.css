@@ -791,8 +791,7 @@
 @media (max-width: 480px) {
   .tab-content { padding: 15px; }
   .optimization-settings, .optimization-results { padding: 15px; }
-  .team-table.lineup-table { min-width: 0; table-layout: fixed; }
-  .lineup-table th, .lineup-table td { padding: 10px 4px; font-size: 0.8rem; overflow-wrap: anywhere; letter-spacing: 0; text-transform: none; }
+  .team-table.lineup-table { min-width: 0; }
+  .lineup-table th, .lineup-table td { padding: 10px 4px; font-size: 0.75rem; overflow-wrap: break-word; letter-spacing: 0; text-transform: none; }
   .lineup-table th:nth-child(5), .lineup-table td:nth-child(5) { display: none; }
-  .lineup-table th:first-child { width: 30%; }
 }
