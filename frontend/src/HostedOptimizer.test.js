@@ -224,6 +224,70 @@ test.each([
   expect(screen.queryByText('Optimization Settings')).toBeNull();
 });
 
+const reloadSquad = async () => {
+  fireEvent.click(screen.getByText('My Team'));
+  fireEvent.click(screen.getByText('Reload saved squad'));
+  await flush();
+  fireEvent.click(screen.getByText('Optimized Predictions'));
+};
+
+test('a new squad brings its own bank and waits for fresh inputs', async () => {
+  handlers['GET optimizations'] = () => reply(200, { ...context, bankTenths: 15 });
+  await open();
+  let release;
+  handlers['GET optimizations'] = () => new Promise(resolve => {
+    release = () => resolve(reply(200, { ...context, squadRevision: 5, bankTenths: 3 }));
+  });
+  await reloadSquad();
+  expect(screen.getByText('Loading...')).toBeDisabled();
+  await act(async () => release());
+  await optimize();
+  expect(calls('POST optimizations')).toHaveLength(1);
+  expect(JSON.parse(calls('POST optimizations')[0][1].body)).toMatchObject({ squadRevision: 5, bankTenths: 3 });
+});
+
+test('reloading the squad during a submission does not lock the page', async () => {
+  handlers['POST optimizations'] = () => new Promise(() => {});
+  await open();
+  await optimize();
+  expect(screen.getByText('Submitting request…')).toBeVisible();
+  handlers['GET optimizations'] = () => reply(200, { ...context, latestJob: job('running') });
+  await reloadSquad();
+  expect(screen.getByText('Calculating your lineup…')).toBeVisible();
+  await flush(1000);
+  expect(screen.getByText('44.0 pts')).toBeVisible();
+  expect(screen.getAllByText('Optimize Team').pop()).toBeEnabled();
+});
+
+test('a finished job clears the two minute message', async () => {
+  handlers['GET optimizations/job-1'] = () => reply(200, job('running'));
+  await open();
+  await optimize();
+  await flush(130000);
+  handlers['GET optimizations'] = () => reply(200, { ...context, latestJob: finished() });
+  await reloadSquad();
+  expect(screen.getByText('44.0 pts')).toBeVisible();
+  expect(screen.queryByText(/Still working after two minutes/)).toBeNull();
+});
+
+test('polling waits for a renewed session before giving up', async () => {
+  handlers['GET optimizations/job-1'] = ({ headers }) =>
+    headers.Authorization === 'Bearer test-token' ? reply(401, null) : reply(200, finished());
+  await open();
+  await optimize();
+  await flush(3000);
+  act(() => notify('TOKEN_REFRESHED', { ...owner, access_token: 'renewed-test-token' }));
+  await flush(1000);
+  expect(screen.getByText('44.0 pts')).toBeVisible();
+  handlers['GET optimizations/job-1'] = () => reply(401, null);
+  await optimize();
+  await flush(25000);
+  expect(screen.getByRole('alert')).toHaveTextContent('Session expired');
+  const polls = calls('GET optimizations/job-1').length;
+  await flush(30000);
+  expect(calls('GET optimizations/job-1')).toHaveLength(polls);
+});
+
 test('stale inputs reload the context and explain what happened', async () => {
   handlers['POST optimizations'] = () => reply(409, { code: 'SQUAD_CHANGED', message: 'Your squad changed. Review it and try again.' });
   await open();

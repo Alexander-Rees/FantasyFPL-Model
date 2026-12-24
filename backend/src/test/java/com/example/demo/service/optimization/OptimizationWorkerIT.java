@@ -44,7 +44,11 @@ class OptimizationWorkerIT {
     }
 
     private OptimizationWorker worker(Path cbc, int lease, int timeout) {
-        OptimizationWorker worker = new OptimizationWorker(STORE, JSON, true, PYTHON, SCRIPT, cbc, lease, timeout);
+        return worker(STORE, cbc, lease, timeout);
+    }
+
+    private OptimizationWorker worker(OptimizationStore store, Path cbc, int lease, int timeout) {
+        OptimizationWorker worker = new OptimizationWorker(store, JSON, true, PYTHON, SCRIPT, cbc, lease, timeout);
         workers.add(worker);
         assertTrue(worker.available());
         worker.start();
@@ -143,6 +147,49 @@ class OptimizationWorkerIT {
         worker(CBC, 60, 60);
         awaitStatus(job, "completed");
         assertEquals(2, find(job).path("attempts").intValue());
+    }
+
+    @Test
+    void sleepingInstanceTakesOverWhenAClientLooks() throws Exception {
+        OptimizationWorker replacement = worker(CBC, 60, 60);
+        Thread.sleep(500); // An overlapping deployment: the new instance is idle before the old one stops.
+        UUID job = submitted(request("TRANSFERS"));
+        STORE.finish(job, claimed(job), 1, "release", null, null);
+        Thread.sleep(500);
+        assertEquals("queued", status(job));
+        replacement.nudge();
+        awaitStatus(job, "completed");
+    }
+
+    private static UUID claimed(UUID job) {
+        UUID old = UUID.randomUUID();
+        assertEquals(job.toString(), STORE.claim(old, 60).path("job").path("id").asText());
+        return old;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void finishedSolveSurvivesADatabaseBlip(boolean committed) throws Exception {
+        var failures = new java.util.concurrent.atomic.AtomicInteger();
+        var source = new org.springframework.jdbc.datasource.DataSourceTransactionManager(API.getDataSource());
+        OptimizationStore flaky = new OptimizationStore(API, source, JSON) {
+            @Override
+            String finish(UUID job, UUID worker, int attempt, String outcome, JsonNode result, String code) {
+                if (failures.incrementAndGet() > 2) return super.finish(job, worker, attempt, outcome, result, code);
+                // The reply is lost, either before or after the commit.
+                if (committed) super.finish(job, worker, attempt, outcome, result, code);
+                throw new org.springframework.dao.DataAccessResourceFailureException("blip");
+            }
+        };
+        OptimizationWorker worker = worker(flaky, CBC, 60, 60);
+        UUID job = submitted(request("TRANSFERS"));
+        worker.wake();
+        awaitStatus(job, "completed");
+        assertEquals(1, find(job).path("attempts").intValue());
+        await(() -> failures.get() == 3);
+        UUID next = submitted(request("LINEUP"));
+        worker.wake();
+        awaitStatus(next, "completed");
     }
 
     @Test

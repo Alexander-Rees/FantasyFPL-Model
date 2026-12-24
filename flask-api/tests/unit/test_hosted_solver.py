@@ -302,6 +302,29 @@ def test_cancelling_stops_the_solver_and_its_child(tmp_path, stop):
     assert child.stdout.read() == b""
 
 
+def test_cancelling_while_cbc_starts_does_not_leave_it_running(tmp_path, monkeypatch):
+    fake = tmp_path / "cbc"
+    fake.write_text("#!/bin/sh\nexec sleep 60\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("FPL_CBC", str(fake))
+    monkeypatch.chdir(tmp_path)
+    started, real = [], subprocess.Popen
+
+    def popen(*args, **kwargs):
+        started.append(real(*args, **kwargs))
+        os.kill(os.getpid(), signal.SIGTERM)  # Before the solver has the child's handle.
+        return started[0]
+
+    monkeypatch.setattr(solver.subprocess, "Popen", popen)
+    previous = signal.signal(signal.SIGTERM, solver.cancelled)
+    try:
+        with pytest.raises(SystemExit):
+            solver.cbc("", 60, None)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+    assert started[0].returncode == -signal.SIGKILL
+
+
 def test_solver_failure_is_not_a_result(tmp_path):
     fake = tmp_path / "cbc"
     for body, code in (("exit 1", "SOLVER_FAILED"), ("exit 0", "SOLVER_FAILED"),

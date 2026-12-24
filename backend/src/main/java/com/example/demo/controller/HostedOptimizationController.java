@@ -73,6 +73,7 @@ public class HostedOptimizationController {
         JsonNode context = store.context(subject(jwt), season);
         if (context == null) return ResponseEntity.status(403).build();
         explain(context.path("latestJob"));
+        resume(context.path("latestJob"));
         return json(200, context);
     }
 
@@ -133,10 +134,15 @@ public class HostedOptimizationController {
     }
 
     /** One answer for missing, malformed, expired and foreign IDs. */
-    private static ResponseEntity<?> found(JsonNode job) {
+    private ResponseEntity<?> found(JsonNode job) {
         if (job == null) return error(404, "JOB_NOT_FOUND", "That optimization is unavailable or has expired.");
         explain(job);
+        resume(job);
         return json(200, job);
+    }
+
+    private void resume(JsonNode job) {
+        if (job.path("finishedAt").isNull() && !job.path("status").asText().equals("expired")) worker.nudge();
     }
 
     private static void explain(JsonNode job) {

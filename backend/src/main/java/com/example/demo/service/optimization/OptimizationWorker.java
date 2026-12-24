@@ -40,6 +40,7 @@ public class OptimizationWorker implements SmartLifecycle {
     private final int leaseSeconds;
     private final int solverSeconds;
     private volatile boolean running;
+    private volatile boolean asleep;
     private volatile Run current;
     private Thread thread;
     private ScheduledExecutorService heartbeat;
@@ -70,6 +71,14 @@ public class OptimizationWorker implements SmartLifecycle {
         wake.release();
         ScheduledExecutorService beats = heartbeat;
         if (running && beats != null && current != null) beats.execute(this::beat);
+    }
+
+    /**
+     * Call when a client reads unfinished work. Another instance may have handed it back after this one
+     * went to sleep, or a submission may have committed without its reply arriving. Costs nothing while busy.
+     */
+    public void nudge() {
+        if (asleep) wake.release();
     }
 
     @Override
@@ -134,15 +143,39 @@ public class OptimizationWorker implements SmartLifecycle {
                 }
                 // Only unfinished work earns another look. Otherwise wait for a request.
                 wait = claim.has("waitMs") ? Math.min(5000, claim.path("waitMs").longValue()) : Long.MAX_VALUE;
-            } catch (RuntimeException failure) {
+            } catch (RuntimeException | Error failure) {
+                // Even an exhausted heap must not end the only worker. The lease returns its job.
                 log.warn("Optimization queue unavailable ({})", failure.getClass().getSimpleName());
                 wait = failureDelay;
                 failureDelay = Math.min(60_000, failureDelay * 2);
             }
+            asleep = wait == Long.MAX_VALUE;
             try {
                 wake.tryAcquire(wait, TimeUnit.MILLISECONDS);
             } catch (InterruptedException interrupted) {
                 return;
+            } finally {
+                asleep = false;
+            }
+        }
+    }
+
+    /**
+     * A finished solve is worth a few tries at saving it. Heartbeats continue meanwhile. Repeating is safe:
+     * if an earlier try did commit, the next one is told "stale".
+     */
+    private String finish(Run run, String outcome, JsonNode result, String code) {
+        for (long delay = 500; ; delay *= 2) {
+            try {
+                return store.finish(run.job(), id, run.attempt(), outcome, result, code);
+            } catch (DataAccessException | TransactionException unavailable) {
+                if (!running || delay > 8000) throw unavailable;
+                log.warn("Optimization {} not saved yet ({})", run.job(), unavailable.getClass().getSimpleName());
+            }
+            try {
+                Thread.sleep(delay);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
             }
         }
     }
@@ -173,10 +206,13 @@ public class OptimizationWorker implements SmartLifecycle {
         } catch (RuntimeException unexpected) {
             code = "INTERNAL";
             log.error("Optimization {} failed ({})", run.job(), unexpected.getClass().getSimpleName());
+        }
+        String state;
+        try {
+            state = finish(run, outcome, result, code);
         } finally {
             current = null;
         }
-        String state = store.finish(run.job(), id, run.attempt(), outcome, result, code);
         log.info("Optimization {} attempt {} {} after {} ms{}", run.job(), run.attempt(), state,
                 (System.nanoTime() - started) / 1_000_000, code == null ? "" : " (" + code + ")");
     }

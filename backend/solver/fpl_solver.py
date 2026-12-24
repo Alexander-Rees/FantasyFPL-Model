@@ -206,11 +206,15 @@ def cbc(text, limit, watch):
     with open("model.lp", "w") as handle:
         handle.write(text)
     deadline = time.monotonic() + limit
-    child = subprocess.Popen(
-        [executable, "model.lp", "-ratioGap", "0", "-allowableGap", "0", "-sec", str(limit), "-timeMode", "elapsed",
-         "-solve", "-solution", "model.sol"],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    child = None
+    # Hold SIGTERM until the child is known, or a badly timed cancellation would leave CBC running.
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
     try:
+        child = subprocess.Popen(
+            [executable, "model.lp", "-ratioGap", "0", "-allowableGap", "0", "-sec", str(limit), "-timeMode", "elapsed",
+             "-solve", "-solution", "model.sol"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
         while child.poll() is None:
             if watch is None:
                 time.sleep(0.02)
@@ -219,9 +223,11 @@ def cbc(text, limit, watch):
             if time.monotonic() > deadline + 5:
                 raise Rejected("SOLVER_TIMEOUT")
     finally:
-        if child.poll() is None:
-            child.kill()
-        child.wait()
+        if child:
+            if child.poll() is None:
+                child.kill()
+            child.wait()
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
     if child.returncode != 0 or not os.path.exists("model.sol"):
         raise Rejected("SOLVER_FAILED")
     with open("model.sol") as handle:

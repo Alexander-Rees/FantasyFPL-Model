@@ -117,6 +117,8 @@ export default function HostedOptimizer({ token, squadVersion, start }) {
   const [error, setError] = useState('');
   const [paused, setPaused] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const revision = useRef(null);
   const [settings, setSettings] = useState(null);
 
   // Follow one job for up to two minutes. The job itself carries on, so this can always resume.
@@ -126,6 +128,7 @@ export default function HostedOptimizer({ token, squadVersion, start }) {
     poll.current = controller;
     const { signal } = controller;
     const started = Date.now();
+    let rejected = 0;
     setPaused(false);
     try {
       while (!signal.aborted) {
@@ -139,13 +142,23 @@ export default function HostedOptimizer({ token, squadVersion, start }) {
         try {
           const next = checkedJob(await call(`${PATH}/${encodeURIComponent(id)}`, latestToken.current, signal, 15000));
           if (signal.aborted) return;
+          rejected = 0;
           setNotice('');
           setJob(next);
           if (!unfinished(next)) return;
         } catch (problem) {
           if (signal.aborted) return;
+          // A device that just woke may poll before its session is renewed.
+          if (problem.status === 401) {
+            rejected ||= Date.now();
+            if (Date.now() - rejected < 15000) {
+              setNotice('Renewing your session…');
+              continue;
+            }
+          }
           if (problem.status && problem.status < 500) {
             setJob(null);
+            setNotice('');
             return setError(problem.message);
           }
           // The server may be restarting. The job is stored, so keep asking.
@@ -158,26 +171,36 @@ export default function HostedOptimizer({ token, squadVersion, start }) {
   }, []);
 
   const load = useCallback(async signal => {
+    setLoading(true);
+    setPaused(false);
+    setNotice('');
     try {
       const next = await call(PATH, latestToken.current, signal, 30000);
       if (signal.aborted) return;
       if (!Number.isInteger(next?.squadRevision) || typeof next.season !== 'string') throw new Error();
       const latest = next.latestJob && checkedJob(next.latestJob);
       setContext(next);
-      setSettings(existing => existing || {
-        mode: next.bankTenths === null ? 'LINEUP' : 'TRANSFERS', formation: 'AUTO', maxTransfers: '1',
-        bank: next.bankTenths === null ? '' : (next.bankTenths / 10).toFixed(1), budget: '100.0',
+      const bank = next.bankTenths === null ? '' : (next.bankTenths / 10).toFixed(1);
+      // Another squad has another bank. Keep the owner's own entry only for the squad it was typed for.
+      const changed = revision.current !== next.squadRevision;
+      revision.current = next.squadRevision;
+      setSettings(existing => existing ? { ...existing, ...(changed && { bank }) } : {
+        mode: next.bankTenths === null ? 'LINEUP' : 'TRANSFERS', formation: 'AUTO', maxTransfers: '1', bank, budget: '100.0',
       });
       setJob(latest || null);
       if (unfinished(latest)) follow(latest.jobId);
     } catch (problem) {
       if (!signal.aborted) setError(problem.status ? problem.message : 'Could not load optimization. Check your connection.');
+    } finally {
+      if (!signal.aborted) setLoading(false);
     }
   }, [follow]);
 
   useEffect(() => {
     const controller = new AbortController();
     screen.current = controller;
+    // The previous request was abandoned. If the server accepted it, it comes back as the latest job.
+    setSubmitting(false);
     load(controller.signal);
     return () => {
       controller.abort();
@@ -185,7 +208,7 @@ export default function HostedOptimizer({ token, squadVersion, start }) {
     };
   }, [load, squadVersion]);
 
-  const busy = submitting || (unfinished(job) && !paused);
+  const busy = loading || submitting || (unfinished(job) && !paused);
 
   async function submit() {
     if (busy || !context || !settings) return;
@@ -253,7 +276,7 @@ export default function HostedOptimizer({ token, squadVersion, start }) {
   const submitRef = useRef(submit);
   submitRef.current = submit;
   const handled = useRef(start);
-  const ready = Boolean(context && settings);
+  const ready = Boolean(context && settings && !loading);
   useEffect(() => {
     if (ready && start > handled.current) {
       handled.current = start;
@@ -305,14 +328,14 @@ export default function HostedOptimizer({ token, squadVersion, start }) {
           {settings.mode === 'NEW_SQUAD' && <div className="setting-group"><label htmlFor="budget">Budget (M):</label>
             <input type="number" inputMode="decimal" min="0" max="200" step="0.1" {...field('budget')} /></div>}
         </div>
-        <button className="optimize-btn" disabled={busy}>{busy ? 'Optimizing...' : 'Optimize Team'}</button>
+        <button className="optimize-btn" disabled={busy}>{loading ? 'Loading...' : busy ? 'Optimizing...' : 'Optimize Team'}</button>
         {unfinished(job) && !submitting && <button type="button" className="optimize-btn cancel-btn" onClick={cancel}
           disabled={notice === 'Cancelling…'}>Cancel</button>}
       </form>
       {!context.predictionVersion && <p>No complete set of predictions is available yet.</p>}
     </div>
     {status && <p role="status" className="optimization-status">{status}</p>}
-    {paused && <div className="optimization-status"><p role="status">Still working after two minutes. The request is saved,
+    {paused && unfinished(job) && <div className="optimization-status"><p role="status">Still working after two minutes. The request is saved,
       so you can check again or come back later.</p>
       <button className="optimize-btn" onClick={() => follow(job.jobId)}>Check again</button></div>}
     {error && <div role="alert" className="optimization-error">{error}{' '}
