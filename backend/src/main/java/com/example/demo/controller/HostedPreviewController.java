@@ -19,13 +19,23 @@ public class HostedPreviewController {
     private final JdbcTemplate db;
     private final FplApiClient client;
     private final boolean enabled;
+    private final HostedSquadSync writer;
+    @Value("${HOSTED_SQUAD_SYNC_ENABLED:false}")
+    private boolean syncEnabled;
+    @Value("${FPL_SEASON:2026-27}")
+    private String season;
+    private record Pending(UUID owner, UUID confirmation, long revision, long expires, FplPreview preview) {}
+    // One hosted owner. A restart or another preview invalidates the previous confirmation.
+    private final java.util.concurrent.atomic.AtomicReference<Pending> pending =
+            new java.util.concurrent.atomic.AtomicReference<>();
     private final Map<UUID, Long> nextRequest = new HashMap<>();
 
-    public HostedPreviewController(JdbcTemplate db, FplApiClient client,
+    public HostedPreviewController(JdbcTemplate db, FplApiClient client, HostedSquadSync writer,
             @Value("${HOSTED_FPL_PREVIEW_ENABLED:false}") boolean enabled) {
         this.db = db;
         this.client = client;
         this.enabled = enabled;
+        this.writer = writer;
     }
 
     private synchronized boolean reserve(UUID owner) {
@@ -49,7 +59,13 @@ public class HostedPreviewController {
         if (!reserve(owner)) return ResponseEntity.status(429).header("Retry-After","30")
                 .body(Map.of("code","RATE_LIMITED","message","Wait 30 seconds before another preview."));
         try {
-            return ResponseEntity.ok(client.preview(Long.parseLong(entry)));
+            FplPreview result = client.preview(Long.parseLong(entry));
+            if (!syncEnabled) return ResponseEntity.ok(result);
+            Long revision = db.queryForObject(
+                    "select squad_revision from private.hosted_owner where auth_subject = ?", Long.class, owner);
+            UUID confirmation = UUID.randomUUID();
+            pending.set(new Pending(owner, confirmation, revision, System.currentTimeMillis() + 300_000, result));
+            return ResponseEntity.ok().header("X-Squad-Confirmation", confirmation.toString()).body(result);
         } catch (FplImportException e) {
             int status = switch (e.getReason()) {
                 case ENTRY_NOT_FOUND, USER_NOT_FOUND -> 404;
@@ -64,5 +80,25 @@ public class HostedPreviewController {
             if (e.getRetryAfterSeconds() != null) response.header("Retry-After", e.getRetryAfterSeconds().toString());
             return response.body(Map.of("code", e.getReason().name(), "message", e.getMessage()));
         }
+    }
+
+    @PostMapping("/api/v1/me/squad/sync")
+    public ResponseEntity<?> sync(@AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = "X-Squad-Confirmation", required = false) String confirmation)
+            throws com.fasterxml.jackson.core.JsonProcessingException {
+        if (!enabled || !syncEnabled) return ResponseEntity.notFound().build();
+        UUID owner = UUID.fromString(jwt.getSubject());
+        Pending candidate = pending.get();
+        if (candidate == null || !candidate.owner().equals(owner)
+                || !candidate.confirmation().toString().equals(confirmation)
+                || candidate.expires() <= System.currentTimeMillis()
+                || !pending.compareAndSet(candidate, null)) {
+            return ResponseEntity.status(409).body(Map.of("message","Preview the squad again before saving."));
+        }
+        if (!writer.save(owner, candidate.revision(), season, candidate.preview())) {
+            return ResponseEntity.status(409).body(Map.of("message",
+                    "The saved squad or player data has changed. Check the roster and preview again."));
+        }
+        return ResponseEntity.noContent().build();
     }
 }

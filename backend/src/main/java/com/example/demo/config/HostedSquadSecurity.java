@@ -32,8 +32,9 @@ public class HostedSquadSecurity {
     private static final String PATH = "/api/v1/me/squad";
 
     private static final String PREVIEW = PATH + "/preview";
+    private static final String SYNC = PATH + "/sync";
     final RequestMatcher route = new org.springframework.security.web.util.matcher.OrRequestMatcher(
-            new AntPathRequestMatcher(PATH), new AntPathRequestMatcher(PREVIEW));
+            new AntPathRequestMatcher(PATH), new AntPathRequestMatcher(PREVIEW), new AntPathRequestMatcher(SYNC));
 
     @Bean
     SecurityFilterChain squadSecurity(HttpSecurity http, JwtDecoder decoder,
@@ -49,11 +50,18 @@ public class HostedSquadSecurity {
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration(PATH, cors);
         source.registerCorsConfiguration(PREVIEW, cors);
+        CorsConfiguration sync = new CorsConfiguration(cors);
+        sync.setAllowedMethods(List.of("POST"));
+        sync.setAllowedHeaders(List.of("Authorization", "X-Squad-Confirmation"));
+        source.registerCorsConfiguration(SYNC, sync);
+        cors.setExposedHeaders(List.of("X-Squad-Confirmation"));
         return http.securityMatcher(route)
+                .csrf(csrf -> csrf.ignoringRequestMatchers(new AntPathRequestMatcher(SYNC, "POST")))
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .cors(c -> c.configurationSource(source))
                 .oauth2ResourceServer(o -> o.jwt(j -> j.decoder(decoder)))
                 .authorizeHttpRequests(a -> a.requestMatchers(HttpMethod.GET, PATH, PREVIEW).authenticated()
+                        .requestMatchers(HttpMethod.POST, SYNC).authenticated()
                         .anyRequest().denyAll())
                 .build();
     }
