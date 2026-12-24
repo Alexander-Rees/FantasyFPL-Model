@@ -1,0 +1,254 @@
+import React from 'react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { Provider } from 'react-redux';
+import store from './store';
+import HostedRoutes from './HostedApp';
+import { auth } from './hostedClient';
+
+jest.mock('./hostedClient', () => ({
+  apiOrigin: 'https://api.example.org',
+  auth: { onAuthStateChange: jest.fn(), signOut: jest.fn(), signInWithPassword: jest.fn() }
+}));
+
+const API = 'https://api.example.org/api/v1/me/';
+const owner = { user: { id: 'one' }, access_token: 'test-token' };
+const reply = (status, body) => ({ ok: status < 400, status, json: async () => body });
+const player = (id, position, extra) => ({ id, name: `Player ${id}`, position, team: 'Fixture FC', priceTenths: 50 + id,
+  totalPoints: id, predictedPoints: 0, ...extra });
+const squad = Array.from({ length: 15 }, (_, i) => ({ id: i + 1, name: `Player ${i + 1}`, position: 'MID', team: 'Fixture FC' }));
+const context = { season: '2030', squadRevision: 4, predictionVersion: 'model-1', gameweek: null, publishedAt: null,
+  bankTenths: null, squadSize: 15, latestJob: null };
+const job = (status, extra) => ({ jobId: 'job-1', status, season: '2030', gameweek: null, predictionVersion: 'model-1',
+  predictionsPublishedAt: null, squadRevision: 4, errorCode: null, result: null, ...extra });
+const finished = extra => job('completed', { finishedAt: '2030-01-01T00:00:00Z', result: {
+  mode: 'TRANSFERS', formation: '4-4-2',
+  startingXi: Array.from({ length: 11 }, (_, i) => player(i + 1, 'MID', { predictedPoints: i ? 4 : 0 })),
+  bench: [player(12, 'GK'), player(13, 'DEF'), player(14, 'MID'), player(15, 'FWD', { priceTenths: null })],
+  captainId: 2, viceCaptainId: 3, predictedPoints: 44, comparison: { currentLineupPoints: 40, currentSquadBestPoints: 42 },
+  transfers: [{ out: player(99, 'MID'), in: player(2, 'MID'), costTenths: 5 }],
+  budget: { limitTenths: 1000, squadValueTenths: 990, remainingTenths: 10, bankTenths: 15, bankSource: 'REQUEST',
+    saleValues: 'LISTED_PRICE_ESTIMATE' },
+  data: { unusablePlayers: 7, availability: 'NOT_RECORDED' } }, ...extra });
+
+let notify;
+let handlers;
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.clearAllMocks();
+  history.replaceState(null, '', '/team');
+  auth.signOut.mockResolvedValue({ error: null });
+  auth.onAuthStateChange.mockImplementation(callback => {
+    notify = callback;
+    callback('INITIAL_SESSION', null);
+    return { data: { subscription: { unsubscribe: jest.fn() } } };
+  });
+  handlers = {
+    'GET squad': () => reply(200, { players: squad, optimizationEnabled: true }),
+    'GET optimizations': () => reply(200, context),
+    'POST optimizations': () => reply(202, job('queued')),
+    'GET optimizations/job-1': () => reply(200, finished()),
+    'POST optimizations/job-1/cancel': () => reply(200, job('cancelled', { errorCode: 'CANCELLED', message: 'Optimization cancelled.' })),
+  };
+  // Anything outside the owner API, such as a legacy or localhost service, throws here.
+  global.fetch = jest.fn(async (url, options = {}) => {
+    const handler = url.startsWith(API) && handlers[`${options.method || 'GET'} ${url.slice(API.length)}`];
+    if (!handler) throw new Error('Unexpected request ' + url);
+    return handler(options);
+  });
+});
+afterEach(() => { delete global.fetch; jest.useRealTimers(); });
+
+const flush = (ms = 0) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+const calls = key => global.fetch.mock.calls.filter(([url, options]) => `${options?.method || 'GET'} ${url.slice(API.length)}` === key);
+async function open(session = owner) {
+  const view = render(<Provider store={store}><HostedRoutes /></Provider>);
+  act(() => notify('SIGNED_IN', session));
+  await flush();
+  fireEvent.click(screen.getByText('Optimized Predictions'));
+  return view;
+}
+const optimize = async () => {
+  fireEvent.click(screen.getAllByText('Optimize Team').pop());
+  await flush();
+};
+
+test('My Team button submits the current settings and shows the full result', async () => {
+  render(<Provider store={store}><HostedRoutes /></Provider>);
+  act(() => notify('SIGNED_IN', owner));
+  await flush();
+  fireEvent.click(screen.getAllByText('Optimize Team')[0]);
+  await flush();
+  expect(screen.getByText('Queued for optimization…')).toBeVisible();
+  const [[, options]] = calls('POST optimizations');
+  expect(JSON.parse(options.body)).toEqual({ mode: 'LINEUP', formation: 'AUTO', season: '2030', gameweek: null,
+    predictionVersion: 'model-1', squadRevision: 4 });
+  expect(options.headers['Idempotency-Key']).toMatch(/^[0-9a-f]{32}$/);
+  expect(options.headers.Authorization).toBe('Bearer test-token');
+  await flush(1000);
+  expect(screen.getByText('44.0 pts')).toBeVisible();
+  expect(screen.getByText('40.0 pts')).toBeVisible();
+  expect(screen.getByText('+4.0 pts')).toBeVisible();
+  expect(screen.getByText('Captain: Player 2')).toBeVisible();
+  expect(screen.getByText('Vice-Captain: Player 3')).toBeVisible();
+  expect(screen.getByText('Player 2 (C)')).toBeVisible();
+  expect(screen.getByText('£0.5M')).toBeVisible();
+  expect(screen.getByText(/Sales use listed prices/)).toBeVisible();
+  expect(screen.getByText(/gameweek not recorded/)).toHaveTextContent('publish time not recorded');
+  const [xi, bench] = screen.getAllByRole('table').filter(table => table.classList.contains('lineup-table'));
+  expect(within(xi).getAllByRole('row')).toHaveLength(12);
+  expect(within(xi).getAllByRole('row')[1]).toHaveTextContent('0.0');
+  expect(within(bench).getAllByRole('row').slice(1).map(row => row.cells[0].textContent))
+    .toEqual(['Player 12', 'Player 13', 'Player 14', 'Player 15']);
+  expect(within(bench).getAllByRole('row')[4].cells[3]).toHaveTextContent('-');
+  await flush(60000);
+  expect(calls('GET optimizations/job-1')).toHaveLength(1);
+});
+
+test('transfers need a bank balance unless the saved squad has one', async () => {
+  await open();
+  fireEvent.change(screen.getByLabelText('Goal:'), { target: { value: 'TRANSFERS' } });
+  await optimize();
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter your bank balance');
+  expect(calls('POST optimizations')).toHaveLength(0);
+  fireEvent.change(screen.getByLabelText('In the Bank (M):'), { target: { value: '1.3' } });
+  fireEvent.change(screen.getByLabelText('Free Transfers:'), { target: { value: '2' } });
+  await optimize();
+  expect(JSON.parse(calls('POST optimizations')[0][1].body)).toMatchObject({ mode: 'TRANSFERS', maxTransfers: 2, bankTenths: 13 });
+});
+
+test('a saved bank is offered and a new squad sends its budget in tenths', async () => {
+  handlers['GET optimizations'] = () => reply(200, { ...context, bankTenths: 15 });
+  await open();
+  expect(screen.getByLabelText('In the Bank (M):')).toHaveValue(1.5);
+  fireEvent.change(screen.getByLabelText('Goal:'), { target: { value: 'NEW_SQUAD' } });
+  fireEvent.change(screen.getByLabelText('Budget (M):'), { target: { value: '99.9' } });
+  await optimize();
+  expect(JSON.parse(calls('POST optimizations')[0][1].body)).toMatchObject({ mode: 'NEW_SQUAD', budgetTenths: 999 });
+});
+
+test('a reload resumes the running job without submitting again', async () => {
+  handlers['GET optimizations'] = () => reply(200, { ...context, latestJob: job('running') });
+  await open();
+  expect(screen.getByText('Calculating your lineup…')).toBeVisible();
+  await flush(1000);
+  expect(screen.getByText('44.0 pts')).toBeVisible();
+  expect(calls('POST optimizations')).toHaveLength(0);
+});
+
+test('polling survives a restart and uses a renewed token', async () => {
+  handlers['GET optimizations/job-1'] = () => reply(502, null);
+  await open();
+  await optimize();
+  await flush(1000);
+  expect(screen.getByText('Reconnecting to the server…')).toBeVisible();
+  act(() => notify('TOKEN_REFRESHED', { ...owner, access_token: 'renewed-test-token' }));
+  handlers['GET optimizations/job-1'] = () => reply(200, finished());
+  await flush(1000);
+  expect(screen.getByText('44.0 pts')).toBeVisible();
+  expect(calls('GET optimizations/job-1').pop()[1].headers.Authorization).toBe('Bearer renewed-test-token');
+  expect(calls('POST optimizations')).toHaveLength(1);
+});
+
+test('cancel stops polling and offers another run', async () => {
+  handlers['GET optimizations/job-1'] = () => reply(200, job('running'));
+  await open();
+  await optimize();
+  fireEvent.click(screen.getByText('Cancel'));
+  await flush();
+  expect(screen.getByRole('alert')).toHaveTextContent('Optimization cancelled.');
+  const polls = calls('GET optimizations/job-1').length;
+  await flush(30000);
+  expect(calls('GET optimizations/job-1')).toHaveLength(polls);
+  fireEvent.click(screen.getByText('Try again'));
+  await flush();
+  const keys = calls('POST optimizations').map(([, options]) => options.headers['Idempotency-Key']);
+  expect(new Set(keys).size).toBe(2);
+});
+
+test('an unconfirmed submission is retried with the same key', async () => {
+  handlers['POST optimizations'] = () => { throw new TypeError('offline'); };
+  await open();
+  await optimize();
+  expect(screen.getByRole('alert')).toHaveTextContent('did not confirm');
+  handlers['POST optimizations'] = () => reply(202, job('queued'));
+  fireEvent.click(screen.getByText('Retry'));
+  await flush();
+  const keys = calls('POST optimizations').map(([, options]) => options.headers['Idempotency-Key']);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBe(keys[1]);
+});
+
+test('polling pauses after two minutes and can resume', async () => {
+  handlers['GET optimizations/job-1'] = () => reply(200, job('running'));
+  await open();
+  await optimize();
+  await flush(130000);
+  expect(screen.getByText(/Still working after two minutes/)).toBeVisible();
+  const polls = calls('GET optimizations/job-1').length;
+  expect(polls).toBeLessThan(45);
+  await flush(60000);
+  expect(calls('GET optimizations/job-1')).toHaveLength(polls);
+  handlers['GET optimizations/job-1'] = () => reply(200, finished());
+  fireEvent.click(screen.getByText('Check again'));
+  await flush(1000);
+  expect(screen.getByText('44.0 pts')).toBeVisible();
+});
+
+test.each([
+  ['signing out', async () => { await act(async () => fireEvent.click(screen.getByText('Sign out'))); }],
+  ['another account', async () => { act(() => notify('SIGNED_IN', { user: { id: 'two' }, access_token: 'other' })); }],
+])('%s clears the result and stops polling', async (_, leave) => {
+  handlers['GET optimizations/job-1'] = () => reply(200, job('running'));
+  await open();
+  await optimize();
+  await flush(1000);
+  handlers['GET squad'] = () => reply(403, null);
+  await leave();
+  const polls = calls('GET optimizations/job-1').length;
+  await flush(60000);
+  expect(calls('GET optimizations/job-1')).toHaveLength(polls);
+  expect(screen.queryByText('Calculating your lineup…')).toBeNull();
+  expect(screen.queryByText('Optimization Settings')).toBeNull();
+});
+
+test('stale inputs reload the context and explain what happened', async () => {
+  handlers['POST optimizations'] = () => reply(409, { code: 'SQUAD_CHANGED', message: 'Your squad changed. Review it and try again.' });
+  await open();
+  await optimize();
+  expect(screen.getByRole('alert')).toHaveTextContent('Your squad changed');
+  expect(calls('GET optimizations')).toHaveLength(2);
+});
+
+test('an older result is marked outdated', async () => {
+  handlers['GET optimizations'] = () => reply(200, { ...context, squadRevision: 5, latestJob: finished() });
+  await open();
+  expect(screen.getByRole('note')).toHaveTextContent('Optimize again');
+});
+
+test('failure, denial and malformed results never show a lineup', async () => {
+  handlers['GET optimizations/job-1'] = () => reply(200, job('failed', { errorCode: 'INFEASIBLE', message: 'No valid squad fits these limits.' }));
+  await open();
+  await optimize();
+  await flush(1000);
+  expect(screen.getByRole('alert')).toHaveTextContent('No valid squad fits');
+  const broken = finished();
+  broken.result.startingXi.pop();
+  handlers['GET optimizations/job-1'] = () => reply(200, broken);
+  fireEvent.click(screen.getByText('Try again'));
+  await flush(1000);
+  expect(screen.getByRole('alert')).toHaveTextContent('Unexpected optimization response');
+  handlers['POST optimizations'] = () => reply(401, null);
+  await optimize();
+  expect(screen.getByRole('alert')).toHaveTextContent('Session expired');
+  expect(screen.queryByText('AI Optimization Results')).toBeNull();
+});
+
+test('an unavailable service can be retried', async () => {
+  handlers['GET optimizations'] = () => reply(503, { code: 'QUEUE_UNAVAILABLE', message: 'Optimization is unavailable right now.' });
+  await open();
+  expect(screen.getByRole('alert')).toHaveTextContent('unavailable');
+  handlers['GET optimizations'] = () => reply(200, context);
+  fireEvent.click(screen.getByText('Retry'));
+  await flush();
+  expect(screen.getByText('Optimization Settings')).toBeVisible();
+});

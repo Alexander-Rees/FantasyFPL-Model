@@ -4,6 +4,7 @@ import { logoutUser } from '../actions/authActions';
 import { Link } from 'react-router-dom';
 import RAGChat from './RAGChat';
 import PlayerTable from './PlayerTable';
+import OptimizationResults from './OptimizationResults';
 import './TeamManagement.css';
 
 import { apiOrigin } from "../origins";
@@ -397,99 +398,7 @@ const TeamManagement = () => {
                 </div>
 
                 {/* Optimization Results */}
-                {optimizationResult && (
-                  <div className="optimization-results">
-                    <h3>AI Optimization Results</h3>
-
-                    <div className="results-summary">
-                      <div className="summary-item">
-                        <span className="summary-label">Total Value:</span>
-                        <span className="summary-value">£{optimizationResult.totalValue?.toFixed(1)}M</span>
-                      </div>
-                      <div className="summary-item">
-                        <span className="summary-label">Expected Points:</span>
-                        <span className="summary-value">{optimizationResult.totalPoints?.toFixed(0)} pts</span>
-                      </div>
-                      <div className="summary-item">
-                        <span className="summary-label">Formation:</span>
-                        <span className="summary-value">{optimizationResult.formation}</span>
-                      </div>
-                    </div>
-
-                    {optimizationResult.captain && (
-                      <div className="captain-section">
-                        <h4>Captain: {optimizationResult.captain.name}</h4>
-                        <p>{optimizationResult.captain.position} • {optimizationResult.captain.team} • £{optimizationResult.captain.value}M • {optimizationResult.captain.totalPoints} pts</p>
-                      </div>
-                    )}
-
-                    {optimizationResult.viceCaptain && optimizationResult.viceCaptain.id !== optimizationResult.captain?.id && (
-                      <div className="vice-captain-section">
-                        <h4>Vice-Captain: {optimizationResult.viceCaptain.name}</h4>
-                        <p>{optimizationResult.viceCaptain.position} • {optimizationResult.viceCaptain.team} • £{optimizationResult.viceCaptain.value}M • {optimizationResult.viceCaptain.totalPoints} pts</p>
-                      </div>
-                    )}
-
-                    {optimizationResult.transfers && optimizationResult.transfers.length > 0 && (
-                      <div className="transfers-section">
-                        <h4>Transfer Suggestions</h4>
-                        <div className="transfers-list">
-                          {optimizationResult.transfers.map((transfer, index) => (
-                            <div key={index} className="transfer-item">
-                              <div className="transfer-out">
-                                <span className="transfer-label">OUT:</span>
-                                <span className="transfer-player">{transfer.playerOut?.name}</span>
-                                <span className="transfer-details">({transfer.playerOut?.position}, £{transfer.playerOut?.value}M)</span>
-                              </div>
-                              <div className="transfer-arrow">→</div>
-                              <div className="transfer-in">
-                                <span className="transfer-label">IN:</span>
-                                <span className="transfer-player">{transfer.playerIn?.name}</span>
-                                <span className="transfer-details">({transfer.playerIn?.position}, £{transfer.playerIn?.value}M)</span>
-                              </div>
-                              <div className="transfer-cost">
-                                <span className="cost-label">Cost:</span>
-                                <span className="cost-value">£{transfer.cost?.toFixed(1)}M</span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {optimizationResult.optimalTeam && optimizationResult.optimalTeam.length > 0 && (
-                      <div className="optimal-team-section">
-                        <h4>Optimal Team</h4>
-                        <div className="team-table-container">
-                          <table className="team-table">
-                            <thead>
-                              <tr>
-                                <th>Name</th>
-                                <th>Position</th>
-                                <th>Team</th>
-                                <th>Value</th>
-                                <th>Total Points</th>
-                                <th>Predicted Points</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {optimizationResult.optimalTeam.map((player, index) => (
-                                <tr key={player.id || index}>
-                                  <td className="player-name-cell">{player.name}</td>
-                                  <td>{player.position}</td>
-                                  <td>{player.team}</td>
-                                  <td>£{player.value}m</td>
-                                  <td>{player.totalPoints}</td>
-                                  <td>{player.predictedPoints > 0 ? player.predictedPoints.toFixed(1) : '-'}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
+                {optimizationResult && <OptimizationResults result={optimizationResult} />}
               </div>
             )}
           </div>
