@@ -43,6 +43,37 @@ for role in anon authenticated; do
 done
 if sql -c 'SET ROLE fpl_squad_reader; SELECT password FROM public."user"' 2>/dev/null; then exit 1; fi
 if sql -c 'SET ROLE fpl_squad_reader; DELETE FROM team_players' 2>/dev/null; then exit 1; fi
+sql -1 < infra/hosted/V12__owner_squad_sync.sql
+sql <<'SQL'
+UPDATE player SET fpl_id=id+100, position='MID';
+DO $$
+DECLARE
+    snapshot jsonb;
+    owner_id uuid := '11111111-1111-4111-8111-111111111111';
+BEGIN
+    SELECT jsonb_build_object('bank',1.5,'gameweek',16,'players',
+        jsonb_agg(jsonb_build_object('id',id+100,'position','MID'))) INTO snapshot
+        FROM generate_series(2,16) id;
+    SET LOCAL ROLE fpl_squad_reader;
+    IF private.sync_squad(gen_random_uuid(),0,'2026-27',snapshot)
+       OR private.sync_squad(owner_id,0,'2025-26',snapshot)
+       OR private.sync_squad(owner_id,0,'2026-27',snapshot #- '{players,1}') THEN
+        RAISE EXCEPTION 'Invalid import accepted';
+    END IF;
+    IF NOT private.sync_squad(owner_id,0,'2026-27',snapshot)
+       OR private.sync_squad(owner_id,0,'2026-27',snapshot) THEN
+        RAISE EXCEPTION 'Expected one successful sync and a rejected replay';
+    END IF;
+    RESET ROLE;
+    IF (SELECT count(*) FROM private.squad_history) <> 1
+       OR (SELECT previous_ids FROM private.squad_history) <> ARRAY(SELECT generate_series(1,15)::bigint)
+       OR (SELECT budget FROM team WHERE id=10) IS DISTINCT FROM 1.5
+       OR (SELECT array_agg(player_id ORDER BY player_id) FROM team_players WHERE team_id=10)
+           <> ARRAY(SELECT generate_series(2,16)::bigint) THEN RAISE EXCEPTION 'Incorrect sync or history'; END IF;
+END $$;
+SQL
+if sql -c 'SET ROLE fpl_squad_reader; DELETE FROM team_players' 2>/dev/null; then exit 1; fi
+if sql -c 'SET ROLE fpl_squad_reader; SELECT * FROM private.squad_history' 2>/dev/null; then exit 1; fi
 sql -c 'DELETE FROM auth.users'
 [[ -z $(read_ids) ]]
 [[ $(sql -c 'SELECT count(*) FROM team_players') == 16 ]]

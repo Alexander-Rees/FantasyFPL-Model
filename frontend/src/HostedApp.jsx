@@ -11,6 +11,7 @@ import './components/TeamManagement.css';
 import './components/Login.css';
 
 export function Squad({ token }) {
+  const [savedWeek, setSavedWeek] = useState(null);
   const [previewEnabled, setPreviewEnabled] = useState(false);
   const [state, setState] = useState('loading');
   useEffect(() => {
@@ -65,8 +66,13 @@ export function Squad({ token }) {
     <button onClick={() => setState('Loading cancelled.')}>Cancel</button></>;
   if (!Array.isArray(state)) return <><p role="alert">{state}</p>
     <button onClick={() => setState('loading')}>Retry</button></>;
-  return <>{previewEnabled && <FplPreview token={token} />}
-    <h3>Saved squad</h3><p>{state.length ? state.length + ' saved picks' : 'No saved picks yet.'} · Read only</p>
+  return <>
+    {savedWeek && <p role="status">Saved Gameweek {savedWeek} picks.</p>}
+    {previewEnabled && <FplPreview token={token} onSaved={week => {
+      setSavedWeek(week);
+      setState('loading');
+    }} />}
+    <h3>Saved squad</h3><p>{state.length ? state.length + ' saved picks' : 'No saved picks yet.'}</p>
     <p>This saved list may be out of date. Reloading it does not fetch FPL picks.</p>
     <PlayerTable players={state} readOnly />
     <button className="optimize-btn" onClick={() => setState('loading')}>Reload saved squad</button></>;
@@ -134,7 +140,7 @@ function HostedRoutes() {
         <button className="tab" disabled>Optimized Predictions · Unavailable</button></div>
       <section className="tab-content">
         <Squad key={session.user.id} token={session.access_token} />
-        <p>Import, optimization and AI advice are not available in this hosted release.</p>
+        <p>Optimization and AI advice are not available in this hosted release.</p>
       </section></div></div></div> : <Navigate to="/login" replace />;
   if (session === undefined) return <div className="login-container"><p role="status">Checking session…</p></div>;
   if (logoutFailed) return <div className="login-container"><div className="login-form" role="alert">

@@ -1,6 +1,6 @@
 # FPL squad import · design notes and proposals
 
-The hosted profile supports an optional read-only preview. Only local development can replace a team. Nothing here is a migration.
+The hosted profile supports an optional preview and confirmed sync via the private V12 migration. See infra/hosted/README.md for rollout.
 
 ## Hosted preview
 
@@ -8,7 +8,7 @@ Build the owner image with `SQUAD=true` and run with `HOSTED_SQUAD_ENABLED=true`
 
 The browser sends a bearer token and a numeric `X-FPL-Entry-ID` header to `GET /api/v1/me/squad/preview`. The API verifies the owner mapping before fetching public gameweek data. Each instance admits one preview per owner per 30 seconds. Restarting clears this limit. Error responses include 429 with Retry-After for local throttling.
 
-The result uses public FPL element IDs from the same bootstrap roster as the current gameweek. It contains no local player IDs. Post-deadline transfers may be absent. The preview has no write path. Before enabling persistence, revalidate the season and roster against local data, require confirmation tied to a specific snapshot and team revision, and retain an undo record.
+The result uses public FPL element IDs from the same bootstrap roster as the current gameweek. It contains no local player IDs. Post-deadline transfers may be absent. The optional sync returns an X-Squad-Confirmation header on preview. POST it to `/api/v1/me/squad/sync` within five minutes. The API accepts only the server-held snapshot. V12 checks the linked owner, revision, season, FPL IDs and positions before recording the previous squad and replacing the picks.
 
 ## Flow
 

@@ -27,3 +27,11 @@ The platform checks liveness. Separately require HTTP 200 on /actuator/health/re
 3. Set SUPABASE_ISSUER to the exact HTTPS project origin plus /auth/v1, SUPABASE_JWT_ALGORITHM to ES256 or RS256 as verified, HOSTED_FRONTEND_ORIGIN to the exact HTTPS origin without a trailing slash and HOSTED_SQUAD_ENABLED to true. Redeploy manually. Test unauthenticated, unmapped, and mapped GET requests before promoting the UI.
 4. Use frontend as Vercel root with the production-only REACT_APP_API_BASE_URL, REACT_APP_SUPABASE_URL and REACT_APP_SUPABASE_PUBLISHABLE_KEY. Both URLs are origins. Disable preview builds. Check /team after idle, recovery in the initiating browser, renewal and logout. The hosted build excludes the legacy UI.
 5. Roll back by revoking reader membership and deploying the verified health-only image with HOSTED_SQUAD_ENABLED=false. Preserve mappings and all application rows for investigation. Keep writes and AI disabled.
+
+## Owner squad sync (V12)
+
+Back up and restore the application schemas first. From private V11, validate and apply only V12 through the same private Flyway ledger. Keep the public ledger unchanged. The owner login keeps its read-only default and has no direct table writes. The migration grants the reader group execution of one private function. The API opens a read-write transaction only for this call.
+
+After migration, set HOSTED_SQUAD_SYNC_ENABLED=true on the owner API with previews enabled and FPL_SEASON set to the roster season. Deploy backend before frontend. Preview creates a single-use confirmation valid for five minutes on the single running instance. Restarting requires previewing again. The owner must explicitly replace the saved squad. This never changes the official FPL team.
+
+Disable the flag and redeploy to stop sync while retaining reads. For an emergency database stop revoke EXECUTE on private.sync_squad(uuid,bigint,text,jsonb) from fpl_squad_reader. History in private.squad_history holds the previous internal IDs and budget plus the confirmed lineup. For operator recovery, lock the matched owner and team, verify the revision, restore the previous IDs and budget in one transaction, and advance the revision to invalidate any pending preview. Never reset a revision or overwrite a later sync. Test with scripts/test-hosted-owner.sh.

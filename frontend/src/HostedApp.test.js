@@ -198,3 +198,24 @@ test('owner can preview a published gameweek without changing saved picks', asyn
   expect(await screen.findByText(/Preview access denied/)).toBeVisible();
   expect(screen.queryByText('Pick 1 (C)')).toBeNull();
 });
+
+test('saving requires explicit confirmation and reloads the committed picks', async () => {
+  const players = Array.from({length: 15}, (_, i) => ({id: i+1, slot: i+1, name: 'New '+(i+1),
+    position: 'MID', team: 'FC'}));
+  fetch.mockResolvedValueOnce({ok:true,json:async()=>({players:[],previewEnabled:true})})
+    .mockResolvedValueOnce({ok:true,headers:new Headers({'X-Squad-Confirmation':'fixture-confirm'}),
+      json:async()=>({players,gameweek:12,bank:1.5})})
+    .mockResolvedValueOnce({status:204})
+    .mockResolvedValueOnce({ok:true,json:async()=>({players,previewEnabled:true})});
+  render(<HostedApp />);
+  act(() => notify('SIGNED_IN',owner));
+  fireEvent.change(await screen.findByLabelText('FPL entry ID'),{target:{value:'123'}});
+  fireEvent.click(screen.getByText('Preview picks'));
+  const save = await screen.findByText(/Replace saved squad/);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  fireEvent.click(save);
+  expect(await screen.findByText('Saved Gameweek 12 picks.')).toBeVisible();
+  expect(fetch.mock.calls[2][1]).toMatchObject({method:'POST',headers:{'X-Squad-Confirmation':'fixture-confirm'}});
+  expect(fetch.mock.calls[2][1].body).toBeUndefined();
+  expect(screen.getByText('New 15')).toBeVisible();
+});
