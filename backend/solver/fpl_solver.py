@@ -1,8 +1,8 @@
 """Bounded FPL squad solver. Python standard library plus the CBC executable.
 
 One JSON request line on stdin, one JSON response on stdout, player IDs only.
-The caller keeps stdin open. EOF means the caller died or cancelled, so the
-solver kills CBC, reaps it and exits. Nothing is left running.
+The caller keeps stdin open. EOF means the caller died and SIGTERM means it
+cancelled. Either way the solver kills CBC, reaps it and exits.
 
 The rules follow flask-api/optimize_core.py, which stays the reference in tests.
 Differences are deliberate and listed in backend/OPTIMIZATION_HANDOFF.md.
@@ -12,6 +12,7 @@ import json
 import math
 import os
 import select
+import signal
 import subprocess
 import sys
 import time
@@ -214,7 +215,7 @@ def cbc(text, limit, watch):
             if watch is None:
                 time.sleep(0.02)
             elif select.select([watch], [], [], 0.05)[0] and not os.read(watch, 4096):
-                raise SystemExit(CANCELLED)
+                cancelled()
             if time.monotonic() > deadline + 5:
                 raise Rejected("SOLVER_TIMEOUT")
     finally:
@@ -265,7 +266,12 @@ def solve(request, watch=None):
                                       "captain": baseline["captain"]["id"]}}
 
 
+def cancelled(*_):
+    raise SystemExit(CANCELLED)
+
+
 def main():
+    signal.signal(signal.SIGTERM, cancelled)
     try:
         os.nice(19)  # Health checks and polling share the CPU quota and should win.
     except OSError:

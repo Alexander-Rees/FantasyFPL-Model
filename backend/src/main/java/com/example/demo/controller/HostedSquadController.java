@@ -18,9 +18,11 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnProperty(name = "hosted.squad.enabled", havingValue = "true")
 public class HostedSquadController {
     private final JdbcTemplate db;
+    private final com.example.demo.service.optimization.OptimizationWorker optimizer;
 
-    public HostedSquadController(JdbcTemplate db) {
+    public HostedSquadController(JdbcTemplate db, com.example.demo.service.optimization.OptimizationWorker optimizer) {
         this.db = db;
+        this.optimizer = optimizer;
     }
 
     record Player(long id, String name, String position, String team) {}
@@ -29,7 +31,9 @@ public class HostedSquadController {
 
     record Squad(List<Player> players,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-            boolean previewEnabled) {}
+            boolean previewEnabled,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+            boolean optimizationEnabled) {}
 
     @GetMapping("/api/v1/me/squad")
     public ResponseEntity<Squad> squad(@AuthenticationPrincipal Jwt jwt) {
@@ -47,6 +51,6 @@ public class HostedSquadController {
                 UUID.fromString(jwt.getSubject()));
         if (rows.isEmpty()) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         rows.removeIf(java.util.Objects::isNull);
-        return ResponseEntity.ok(new Squad(rows, previewEnabled));
+        return ResponseEntity.ok(new Squad(rows, previewEnabled, optimizer.available()));
     }
 }

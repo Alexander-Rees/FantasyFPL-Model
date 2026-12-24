@@ -1,0 +1,49 @@
+diff --git a/src/main/java/com/example/demo/config/HostedSquadSecurity.java b/src/main/java/com/example/demo/config/HostedSquadSecurity.java
+index 5f5e3bc9..008a276c 100644
+--- a/src/main/java/com/example/demo/config/HostedSquadSecurity.java
++++ b/src/main/java/com/example/demo/config/HostedSquadSecurity.java
+@@ -33,8 +33,13 @@ public class HostedSquadSecurity {
+
+     private static final String PREVIEW = PATH + "/preview";
+     private static final String SYNC = PATH + "/sync";
++    private static final String OPTIMIZATIONS = "/api/v1/me/optimizations";
++    private static final String OPTIMIZATION = OPTIMIZATIONS + "/*";
++    private static final String CANCEL = OPTIMIZATION + "/cancel";
+     final RequestMatcher route = new org.springframework.security.web.util.matcher.OrRequestMatcher(
+-            new AntPathRequestMatcher(PATH), new AntPathRequestMatcher(PREVIEW), new AntPathRequestMatcher(SYNC));
++            new AntPathRequestMatcher(PATH), new AntPathRequestMatcher(PREVIEW), new AntPathRequestMatcher(SYNC),
++            new AntPathRequestMatcher(OPTIMIZATIONS), new AntPathRequestMatcher(OPTIMIZATION),
++            new AntPathRequestMatcher(CANCEL));
+
+     @Bean
+     SecurityFilterChain squadSecurity(HttpSecurity http, JwtDecoder decoder,
+@@ -55,13 +60,26 @@ public class HostedSquadSecurity {
+         sync.setAllowedHeaders(List.of("Authorization", "X-Squad-Confirmation"));
+         source.registerCorsConfiguration(SYNC, sync);
+         cors.setExposedHeaders(List.of("X-Squad-Confirmation"));
++        CorsConfiguration read = new CorsConfiguration();
++        read.setAllowedOrigins(List.of(origin));
++        read.setAllowedMethods(List.of("GET"));
++        read.setAllowedHeaders(List.of("Authorization"));
++        source.registerCorsConfiguration(OPTIMIZATION, read);
++        CorsConfiguration cancel = new CorsConfiguration(read);
++        cancel.setAllowedMethods(List.of("POST"));
++        source.registerCorsConfiguration(CANCEL, cancel);
++        CorsConfiguration submit = new CorsConfiguration(read);
++        submit.setAllowedMethods(List.of("GET", "POST"));
++        submit.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
++        source.registerCorsConfiguration(OPTIMIZATIONS, submit);
+         return http.securityMatcher(route)
+-                .csrf(csrf -> csrf.ignoringRequestMatchers(new AntPathRequestMatcher(SYNC, "POST")))
++                .csrf(csrf -> csrf.ignoringRequestMatchers(new AntPathRequestMatcher(SYNC, "POST"),
++                        new AntPathRequestMatcher(OPTIMIZATIONS, "POST"), new AntPathRequestMatcher(CANCEL, "POST")))
+                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                 .cors(c -> c.configurationSource(source))
+                 .oauth2ResourceServer(o -> o.jwt(j -> j.decoder(decoder)))
+-                .authorizeHttpRequests(a -> a.requestMatchers(HttpMethod.GET, PATH, PREVIEW).authenticated()
+-                        .requestMatchers(HttpMethod.POST, SYNC).authenticated()
++                .authorizeHttpRequests(a -> a.requestMatchers(HttpMethod.GET, PATH, PREVIEW, OPTIMIZATIONS, OPTIMIZATION).authenticated()
++                        .requestMatchers(HttpMethod.POST, SYNC, OPTIMIZATIONS, CANCEL).authenticated()
+                         .anyRequest().denyAll())
+                 .build();
+     }

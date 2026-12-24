@@ -56,5 +56,19 @@ def request(mode="TRANSFERS", size=700, seed=1, transfers=1, bank=15, budget=100
     return {**data, **extra}
 
 
+def sql(size=700, seed=1, version="fixture-v1", season="2026-27", team=10):
+    """Rows for a disposable database. FPL IDs differ from local IDs, as they do in production."""
+    players = pool(size, seed)
+    rows = ",\n".join(
+        f"({p['id']},'Player {p['id']}','{p['position']}','{p['club']}',{p['id'] + 5000},{p['price'] / 10},"
+        f"{round(p['points'] * 12)},{round(p['points'])},{p['points']},'{season}','{version}')" for p in players)
+    picks = ",".join(f"({team},{i})" for i in squad(players, seed))
+    return f"""INSERT INTO player(id,name,position,team,fpl_id,value,total_points,weekly_points,predicted_points,season,
+ predicted_points_version) VALUES
+{rows};
+INSERT INTO team_players(team_id,player_id) VALUES {picks};"""
+
+
 if __name__ == "__main__":
-    print(json.dumps(request(**json.loads(sys.argv[1]) if len(sys.argv) > 1 else {})))
+    options = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
+    print(sql(**options) if sys.argv[1] == "sql" else json.dumps(request(**options)))

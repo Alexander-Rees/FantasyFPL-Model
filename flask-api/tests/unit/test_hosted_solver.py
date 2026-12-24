@@ -281,7 +281,8 @@ def test_process_contract():
         assert child.wait(5) == 0
 
 
-def test_closing_stdin_stops_the_solver_and_its_child(tmp_path):
+@pytest.mark.parametrize("stop", ["eof", "sigterm"])
+def test_cancelling_stops_the_solver_and_its_child(tmp_path, stop):
     fake = tmp_path / "cbc"
     fake.write_text(f"#!/bin/sh\necho $$ > {tmp_path}/pid\nexec sleep 60\n")
     fake.chmod(0o755)
@@ -294,7 +295,7 @@ def test_closing_stdin_stops_the_solver_and_its_child(tmp_path):
         time.sleep(0.02)
     pid = int((tmp_path / "pid").read_text())
     os.kill(pid, 0)
-    child.stdin.close()
+    child.stdin.close() if stop == "eof" else child.terminate()
     assert child.wait(5) == solver.CANCELLED
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
