@@ -1,6 +1,6 @@
 COMPOSE=cd infra && docker compose --env-file ../.env
 
-.PHONY: up down logs ps build test test-unit test-integration season-refresh
+.PHONY: up down logs ps build test test-unit test-integration test-optimization bench-optimization season-refresh
 
 up:
 	$(COMPOSE) up -d --build
@@ -24,6 +24,14 @@ test-unit:
 
 test-integration:
 	./scripts/test-integration-kind.sh
+
+# Hosted optimization against disposable Postgres. Needs Docker only.
+test-optimization:
+	./scripts/test-optimization.sh
+
+# Builds the native image first, which takes several minutes.
+bench-optimization:
+	./scripts/benchmark-optimization.sh
 
 # Live FPL — local/manual only. Needs DB_* for ingest and score.
 PYTHON ?= python3
