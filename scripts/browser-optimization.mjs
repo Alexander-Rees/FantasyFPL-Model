@@ -3,7 +3,7 @@
 // Needs CHROME=/path/to/chromium. Only the sign-in service is a stand-in. Accounts and players are synthetic.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
@@ -19,6 +19,11 @@ Object.assign(process.env, { REACT_APP_API_BASE_URL: 'https://' + HOSTS.api, REA
   REACT_APP_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' });
 const { build } = await import(new URL('../frontend/node_modules/vite/dist/node/index.js', import.meta.url));
 await build({ mode: 'hosted', logLevel: 'error', build: { outDir: work + '/site' } });
+
+const site = new Map([['/index.html', readFileSync(work + '/site/index.html')]]);
+for (const asset of readdirSync(work + '/site/assets', { withFileTypes: true })) {
+  if (asset.isFile()) site.set('/assets/' + asset.name, readFileSync(work + '/site/assets/' + asset.name));
+}
 
 const user = { id: '11111111-1111-4111-8111-111111111111', aud: 'authenticated', role: 'authenticated', email: 'owner@example.org' };
 const requests = [];
@@ -40,9 +45,9 @@ const server = https.createServer({ key: readFileSync(keys + '/key.pem'), cert: 
     return response.writeHead(200, headers).end(JSON.stringify(request.url.includes('/token') ? { access_token: token, token_type: 'bearer',
       expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'fixture', user } : user));
   }
-  const file = /^\/assets\/[\w.-]+$/.test(request.url) ? request.url : '/index.html';
+  const file = site.has(request.url) ? request.url : '/index.html';
   const type = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml' }[path.extname(file)];
-  response.writeHead(200, { 'Content-Type': type || 'application/octet-stream' }).end(readFileSync(work + '/site' + file));
+  response.writeHead(200, { 'Content-Type': type || 'application/octet-stream' }).end(site.get(file));
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 
@@ -98,12 +103,23 @@ async function journey(name, width, height, mobile) {
     }
     throw new Error(`${name}: never saw ${pattern}\n${await text()}`);
   };
-  const visible = `const seen = [...document.querySelectorAll('button')].filter(b => b.offsetParent);`;
-  const click = label => run(`${visible} const b = seen.find(b => b.innerText.trim() === ${JSON.stringify(label)});
-    if (!b || b.disabled) throw new Error('Cannot press ${label}'); b.click();`);
-  const fill = (id, value) => run(`const field = document.getElementById('${id}');
-    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, ${JSON.stringify(value)});
-    field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));`);
+  const invoke = async (fn, ...args) => {
+    const { result } = await tab('Runtime.evaluate', { expression: 'document' });
+    const { exceptionDetails } = await tab('Runtime.callFunctionOn', {
+      objectId: result.objectId, functionDeclaration: fn.toString(), arguments: args.map(value => ({ value })),
+    });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description);
+  };
+  const click = label => invoke(function (label) {
+    const button = [...document.querySelectorAll('button')].find(b => b.offsetParent && b.innerText.trim() === label);
+    if (!button || button.disabled) throw new Error('Cannot press ' + label);
+    button.click();
+  }, label);
+  const fill = (id, value) => invoke(function (id, value) {
+    const field = document.getElementById(id);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, value);
+    field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+  }, id, value);
   const shot = async step => {
     const size = await run('return [document.documentElement.scrollWidth, innerWidth, document.documentElement.scrollHeight]');
     assert.ok(size[0] <= size[1], `${name} ${step} scrolls sideways: ${size}`);
