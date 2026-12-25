@@ -1,11 +1,7 @@
-# Benchmark only. Follows backend/Dockerfile.hosted and adds the solver, its two packages and the
-# proposed security patch. The production Dockerfile is owned by the release lead and unchanged.
 FROM maven:3.9.6-eclipse-temurin-17 AS builder
 WORKDIR /app
 COPY pom.xml ./
 COPY src/main ./src/main
-COPY proposals ./proposals
-RUN apt-get update -qq && apt-get install -y -qq patch >/dev/null && patch -s -p1 < proposals/optimization/security.patch
 RUN --mount=type=cache,target=/root/.m2 \
     SPRING_PROFILES_ACTIVE=hosted HOSTED_SQUAD_ENABLED=true \
     mvn -B -q -Pnative -Dmaven.test.skip=true package && \

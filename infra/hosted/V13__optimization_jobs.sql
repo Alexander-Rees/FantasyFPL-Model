@@ -1,4 +1,4 @@
--- PROPOSAL ONLY. Not in any Flyway location. The lead assigns the private version number.
+-- Private hosted migration V13. Apply in one transaction.
 -- Requires private V12 (hosted_owner.squad_revision, squad_history, fpl_squad_reader).
 --
 -- The API login keeps its read-only default and gets no table access here. It can only

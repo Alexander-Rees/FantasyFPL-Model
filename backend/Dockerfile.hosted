@@ -17,13 +17,14 @@ RUN native-image -J-Xmx4g --parallelism=3 -Ob --no-fallback -march=compatibility
     @META-INF/native-image/argfile -cp '.:BOOT-INF/classes:BOOT-INF/lib/*' -o api com.example.demo.DemoApplication
 
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends wget ca-certificates zlib1g && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends wget ca-certificates zlib1g python3 coinor-cbc && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 # Public trust anchor only. Fail the build on an unexpected CA change.
 RUN wget -q -O supabase-ca.crt https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt && \
     echo "700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7  supabase-ca.crt" | sha256sum -c -
 COPY --from=compiler /app/api .
 COPY --from=builder /app/squad-mode .
+COPY solver/fpl_solver.py ./solver/
 USER 10001
 # Load the base and profile properties without the Flask-only retry YAML.
 ENV SPRING_PROFILES_ACTIVE=hosted SPRING_CONFIG_LOCATION=classpath:/application.properties

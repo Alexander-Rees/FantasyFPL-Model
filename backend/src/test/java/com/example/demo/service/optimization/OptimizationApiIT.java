@@ -20,7 +20,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** Full hosted application with proposals/optimization/security.patch applied by the script. */
+/** Full hosted application with hosted security enabled. */
 @SpringBootTest(properties = {"hosted.squad.enabled=true", "HOSTED_OPTIMIZATION_ENABLED=true",
         "SUPABASE_ISSUER=https://project.example/auth/v1", "HOSTED_FRONTEND_ORIGIN=https://ui.example",
         "hosted.optimization.script=solver/fpl_solver.py", "SPRING_DATASOURCE_URL=${TEST_DB_URL}",

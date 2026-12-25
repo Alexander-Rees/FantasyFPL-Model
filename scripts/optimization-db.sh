@@ -30,7 +30,7 @@ SQL
   sql -1 < infra/hosted/V11__hosted_owner.sql
   sql -v legacy_id=1 -v subject="$OWNER" < infra/hosted/link-owner.sql
   sql -1 < infra/hosted/V12__owner_squad_sync.sql
-  sql -1 < backend/proposals/optimization/optimization_jobs.sql
+  sql -1 < infra/hosted/V13__optimization_jobs.sql
   sql <<'SQL'
 CREATE ROLE fpl_api LOGIN PASSWORD 'fpl-ci-password' IN ROLE fpl_squad_reader;
 ALTER ROLE fpl_api SET default_transaction_read_only = on;

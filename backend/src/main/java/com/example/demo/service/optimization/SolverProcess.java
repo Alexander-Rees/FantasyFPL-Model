@@ -123,7 +123,13 @@ class SolverProcess {
     /** SIGTERM lets the wrapper reap CBC. Force both if it does not. */
     private static void terminate(Process child) {
         if (!child.isAlive()) return;
-        List<ProcessHandle> descendants = child.descendants().toList();
+        List<ProcessHandle> descendants;
+        try {
+            descendants = child.descendants().toList();
+        } catch (RuntimeException unavailable) {
+            // Sandboxed hosts may deny process enumeration. Still signal the wrapper.
+            descendants = List.of();
+        }
         child.destroy();
         boolean interrupted = Thread.interrupted();
         try {

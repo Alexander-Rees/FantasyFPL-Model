@@ -1,8 +1,7 @@
 # Hosted optimization handoff
 
-Branch `feature/optimization-engine`, for the release lead to review and integrate. Nothing here is pushed,
-deployed or applied to a real database. The feature is off unless four separate things are done: apply the SQL,
-apply the security patch, ship the solver in the image, and set `HOSTED_OPTIMIZATION_ENABLED=true`.
+The hosted image includes Python and CBC. The API routes require owner authentication.
+Apply private V13 after V12 and keep HOSTED_OPTIMIZATION_ENABLED=false until rollout checks pass.
 
 **Recommendation:** run the Python and CBC solver as a short-lived child process of the existing API. It met the
 time and memory targets below. No second service, Redis or new paid dependency is needed.
@@ -131,12 +130,11 @@ A worker that lost its lease gets `stale` and cannot publish.
 
 ## Database proposal
 
-| File in `backend/proposals/optimization/` | Purpose |
+| File (helpers in `backend/proposals/optimization/`) | Purpose |
 |---|---|
-| `optimization_jobs.sql` | Two private tables, indexes, functions and grants. Needs V12 first. No version number assigned |
+| `infra/hosted/V13__optimization_jobs.sql` | Two private tables, indexes, functions and grants. Needs V12 first. |
 | `record-predictions.sql` | Labels a prediction refresh with its gameweek. Run by the ingestion role |
 | `rollback.sql` | Removes everything above and nothing else |
-| `security.patch` | Route, CORS and CSRF changes for `HostedSquadSecurity` |
 
 - `private.optimization_job` holds the request, input snapshot, lease, result and a safe error code. The snapshot is deleted
   when the job finishes. No tokens, email addresses or exception text are stored.
@@ -161,19 +159,6 @@ The ingestion role needs `INSERT, UPDATE, SELECT` on `private.prediction_release
 | `hosted.optimization.lease-seconds`, `.timeout-seconds` | `90`, `110` | Lease and hard solver limit |
 
 There is no new frontend variable. The page follows `optimizationEnabled`.
-
-## Packaging
-
-`backend/Dockerfile.hosted` is unchanged. It needs two edits in the final stage, as `backend/solver/Dockerfile.bench` shows:
-
-```dockerfile
-RUN apt-get update && apt-get install -y --no-install-recommends wget ca-certificates zlib1g python3 coinor-cbc && rm -rf /var/lib/apt/lists/*
-COPY solver/fpl_solver.py ./solver/
-```
-
-Apply the security patch from the repository root with
-`git apply --directory=backend backend/proposals/optimization/security.patch`.
-Install `python3`, not `python3-minimal`, which lacks the `json` module.
 
 ## Benchmark
 
@@ -305,8 +290,8 @@ PHASES=browser CHROME=/path/to/chromium SHOTS=/tmp/shots ./scripts/benchmark-opt
 
 ## Rollout and rollback
 
-1. Review and apply `optimization_jobs.sql` as a private migration. Nothing uses it yet.
-2. Apply `security.patch`, change the hosted Dockerfile, and deploy with the flag off. Check readiness and memory.
+1. Review and apply `infra/hosted/V13__optimization_jobs.sql` as a private migration. Nothing uses it yet.
+2. Deploy with the flag off. Check readiness and memory.
 3. Deploy the frontend. The tab still shows "Unavailable".
 4. Set `HOSTED_OPTIMIZATION_ENABLED=true`. Run each mode once as the owner, reload during a run, and cancel one.
 5. Have ingestion label prediction refreshes.
@@ -316,10 +301,9 @@ must be cut off at once, run the `REVOKE` from `rollback.sql`. Run the whole fil
 
 ## Left for the release lead
 
-- [ ] Review the SQL, assign its private version, back up and apply it.
-- [ ] Review and apply `security.patch`, and confirm the CORS origin.
-- [ ] Add the solver to `Dockerfile.hosted`, then measure on the real x86 host. See the limits above.
+- [ ] Review the SQL, back up and apply it.
+- [ ] Confirm the CORS origin.
+- [ ] Measure on the real x86 host. See the limits above.
 - [ ] Grant the ingestion role access to `prediction_release` and call `record-predictions.sql` after each refresh.
-- [ ] Add a CI job that runs `./scripts/test-optimization.sh`. Workflows were not edited.
 - [ ] Confirm that a request can wake the sleeping host and that no uptime ping is added.
 - [ ] Decide whether 90 minute retention and 20 jobs per owner are acceptable.
