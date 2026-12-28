@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useState, useRef } from 'react';
 import { auth, apiOrigin } from './hostedClient';
 import { BrowserRouter, Routes, Route, Navigate, Link, useNavigate } from 'react-router-dom';
 import NewsUnavailable from './components/hosted/NewsUnavailable';
@@ -6,11 +6,15 @@ import RAGChatUnavailable from './components/hosted/RAGChatUnavailable';
 import Login from './components/Login';
 import Dashboard from './components/Dashboard';
 import FplPreview from './components/hosted/FplPreview';
+import HostedOptimizer from './components/hosted/HostedOptimizer';
 import PlayerTable from './components/PlayerTable';
 import './components/TeamManagement.css';
 import './components/Login.css';
 
-export function Squad({ token }) {
+export function Squad({ token, onLoaded, onOptimize }) {
+  const [canOptimize, setCanOptimize] = useState(false);
+  const report = useRef(onLoaded);
+  report.current = onLoaded;
   const [savedWeek, setSavedWeek] = useState(null);
   const [previewEnabled, setPreviewEnabled] = useState(false);
   const [state, setState] = useState('loading');
@@ -31,7 +35,7 @@ export function Squad({ token }) {
         });
         if (!active || controller.signal.aborted) return;
         if (response.ok) {
-          const { players, previewEnabled: available } = await response.json();
+          const { players, previewEnabled: available, optimizationEnabled } = await response.json();
           if (active && !controller.signal.aborted) {
             const valid = Array.isArray(players) && players.every(player => player &&
               Number.isSafeInteger(player.id) && typeof player.name === 'string' &&
@@ -39,6 +43,8 @@ export function Squad({ token }) {
               ['string', 'undefined'].includes(typeof player.team)) &&
               new Set(players.map(player => player.id)).size === players.length;
             setPreviewEnabled(available === true);
+            setCanOptimize(valid && optimizationEnabled === true && players.length === 15);
+            if (valid) report.current?.(optimizationEnabled === true);
             setState(valid ? players : 'Unexpected squad response.');
           }
           return;
@@ -72,11 +78,38 @@ export function Squad({ token }) {
       setSavedWeek(week);
       setState('loading');
     }} />}
-    <h3>Saved squad</h3><p>{state.length ? state.length + ' saved picks' : 'No saved picks yet.'}</p>
+    <div className="team-header-section"><h3>Saved squad</h3>
+      {canOptimize && <button className="optimize-btn" onClick={onOptimize}>Optimize Team</button>}</div>
+    <p>{state.length ? state.length + ' saved picks' : 'No saved picks yet.'}</p>
     <p>This saved list may be out of date. Reloading it does not fetch FPL picks.</p>
     <PlayerTable players={state} readOnly />
     <button className="optimize-btn" onClick={() => setState('loading')}>Reload saved squad</button></>;
 
+}
+
+// Both tabs stay mounted, so a running optimization survives switching between them.
+function Team({ token }) {
+  const [tab, setTab] = useState('myTeam');
+  const [optimization, setOptimization] = useState({ enabled: false, squadVersion: 0 });
+  const [start, setStart] = useState(0);
+  const { enabled, squadVersion } = optimization;
+  const loaded = useCallback(available =>
+    setOptimization(old => ({ enabled: available, squadVersion: old.squadVersion + 1 })), []);
+  const tabClass = name => `tab${tab === name ? ' active' : ''}`;
+  return <div className="team-content"><div className="tabs-container">
+    <div className="tabs">
+      <button className={tabClass('myTeam')} onClick={() => setTab('myTeam')}>My Team</button>
+      <button className={tabClass('optimized')} disabled={!enabled} onClick={() => setTab('optimized')}>
+        Optimized Predictions{!enabled && ' · Unavailable'}</button>
+    </div>
+    <section className="tab-content" hidden={tab !== 'myTeam'}>
+      <Squad token={token} onLoaded={loaded} onOptimize={() => { setTab('optimized'); setStart(count => count + 1); }} />
+      <p>{enabled ? 'AI advice is' : 'Optimization and AI advice are'} not available in this hosted release.</p>
+    </section>
+    {enabled && <section className="tab-content" hidden={tab !== 'optimized'}>
+      <HostedOptimizer token={token} squadVersion={squadVersion} start={start} />
+    </section>}
+  </div></div>;
 }
 
 function HostedRoutes() {
@@ -135,13 +168,7 @@ function HostedRoutes() {
     <header className="team-header"><div className="user-info"><h2>My squad</h2></div>
       <Link className="logout-btn" to="/dashboard">Dashboard</Link>
       <Link className="logout-btn" to="/news">FPL News</Link>{signOut}</header>
-    <div className="team-content"><div className="tabs-container">
-      <div className="tabs"><span className="tab active">My Team</span>
-        <button className="tab" disabled>Optimized Predictions · Unavailable</button></div>
-      <section className="tab-content">
-        <Squad key={session.user.id} token={session.access_token} />
-        <p>Optimization and AI advice are not available in this hosted release.</p>
-      </section></div></div></div> : <Navigate to="/login" replace />;
+    <Team key={session.user.id} token={session.access_token} /></div> : <Navigate to="/login" replace />;
   if (session === undefined) return <div className="login-container"><p role="status">Checking session…</p></div>;
   if (logoutFailed) return <div className="login-container"><div className="login-form" role="alert">
     <p>{message}</p><button className="login-btn" onClick={logout}>Sign out</button>

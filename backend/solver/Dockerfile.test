@@ -1,0 +1,4 @@
+# Local tests only. Same solver packages as the proposed hosted image, plus Maven.
+FROM maven:3.9.6-eclipse-temurin-17
+RUN apt-get update -qq && apt-get install -y --no-install-recommends python3 coinor-cbc patch && rm -rf /var/lib/apt/lists/*
+WORKDIR /work

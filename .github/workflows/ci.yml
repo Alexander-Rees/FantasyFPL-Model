@@ -7,6 +7,15 @@ on:
     branches: [main]
 
 jobs:
+  hosted_optimization:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/test-optimization.sh
+
   unit_backend:
     runs-on: ubuntu-latest
     steps:

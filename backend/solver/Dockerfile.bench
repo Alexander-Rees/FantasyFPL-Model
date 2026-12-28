@@ -1,0 +1,25 @@
+FROM maven:3.9.6-eclipse-temurin-17 AS builder
+WORKDIR /app
+COPY pom.xml ./
+COPY src/main ./src/main
+RUN --mount=type=cache,target=/root/.m2 \
+    SPRING_PROFILES_ACTIVE=hosted HOSTED_SQUAD_ENABLED=true \
+    mvn -B -q -Pnative -Dmaven.test.skip=true package && \
+    mkdir unpacked && cd unpacked && jar xf ../target/*.jar
+
+FROM ghcr.io/graalvm/native-image-community:21 AS compiler
+WORKDIR /app
+COPY --from=builder /app/unpacked/ ./
+RUN native-image -J-Xmx4g --parallelism=3 -Ob --no-fallback -march=compatibility \
+    @META-INF/native-image/argfile -cp '.:BOOT-INF/classes:BOOT-INF/lib/*' -o api com.example.demo.DemoApplication
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends wget ca-certificates zlib1g python3 coinor-cbc && \
+    rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=compiler /app/api .
+COPY solver/fpl_solver.py ./solver/
+USER 10001
+ENV SPRING_PROFILES_ACTIVE=hosted SPRING_CONFIG_LOCATION=classpath:/application.properties
+# BENCH_ARGS only supplies the trust store for the local key endpoint.
+ENTRYPOINT ["sh", "-ec", "exec /app/api -Xmx224m $BENCH_ARGS"]
