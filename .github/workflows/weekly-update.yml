@@ -5,8 +5,14 @@ on:
     - cron: '0 2 * * 3'
   workflow_dispatch:
 
+concurrency:
+  group: fpl-prediction-writer
+  cancel-in-progress: false
+
 jobs:
   weekly-update:
+    # Legacy writes remain blocked even if the workflow is re-enabled.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

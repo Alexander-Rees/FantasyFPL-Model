@@ -1,5 +1,6 @@
 """Train a versioned model from fpl_id-keyed GW facts. Old name pickles are not used."""
 
+import hashlib
 import json
 import logging
 import os
@@ -35,8 +36,26 @@ def load_history(path=None):
     return df
 
 
-def train_model(history_path=None, output_base="models", n_estimators=100):
+def verified_history(df, bootstrap, cutoff):
+    """Only opt-in, reconciled, single-fixture facts can produce a publishable bundle."""
+    players = {p["id"]: p for p in bootstrap["elements"]}
+    if (type(cutoff) is not int or not 1 <= cutoff < 38
+            or set(df["gw"]) != set(range(1, cutoff + 1))
+            or df.duplicated(["fpl_id", "gw"]).any()
+            or df.isna().any().any() or not set(df["fpl_id"]) <= players.keys()):
+        raise ValueError("Invalid history coverage")
+    totals = df.groupby("fpl_id")[["minutes", "total_points"]].sum().to_dict("index")
+    for pid, player in players.items():
+        for field in ("minutes", "total_points"):
+            if totals.get(pid, {}).get(field, 0) != player[field]:
+                raise ValueError("History does not reconcile to bootstrap")
+    canonical = df.sort_values(["fpl_id", "gw"]).sort_index(axis=1).to_csv(index=False)
+    return {"cutoff": cutoff, "history_hash": hashlib.sha256(canonical.encode()).hexdigest()}
+
+
+def train_model(history_path=None, output_base="models", n_estimators=100, *, bootstrap=None, cutoff=None):
     df = load_history(history_path)
+    provenance = verified_history(df, bootstrap, cutoff) if bootstrap is not None else {}
     data = prepare_training_features(df)
     if data.empty:
         raise ValueError("No training rows after leakage-safe feature prep")
@@ -68,6 +87,7 @@ def train_model(history_path=None, output_base="models", n_estimators=100):
 
     y_pred = model.predict(X_test)
     metrics = {
+        **provenance,
         "season": CURRENT_SEASON,
         "version": os.getenv("MODEL_VERSION", DEFAULT_MODEL_VERSION),
         "rows": int(len(data)),

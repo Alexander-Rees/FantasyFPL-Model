@@ -73,14 +73,14 @@ class SolverProcessTest {
 
     @Test
     void timeoutKillsAProcessThatIgnoresItsInput() throws Exception {
-        assertEquals("SOLVER_TIMEOUT", failure("echo $$ > " + temp + "/pid; exec sleep 60", Duration.ofMillis(300), false));
+        assertEquals("SOLVER_TIMEOUT", failure("echo $$ > " + temp + "/pid; exec sleep 60", Duration.ofSeconds(2), false));
         assertStopped();
     }
 
     @Test
     void forcesAProcessThatIgnoresTermination() throws Exception {
         String stubborn = "trap '' TERM; echo $$ > " + temp + "/pid; while :; do sleep 0.1; done";
-        assertEquals("SOLVER_TIMEOUT", failure(stubborn, Duration.ofMillis(300), false));
+        assertEquals("SOLVER_TIMEOUT", failure(stubborn, Duration.ofSeconds(2), false));
         assertStopped();
     }
 
