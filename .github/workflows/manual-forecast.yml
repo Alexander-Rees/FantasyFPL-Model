@@ -41,7 +41,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install --only-binary=:all: --no-cache-dir -r requirements-refresh.txt
+      - run: |
+          python -m pip install --only-binary=:all: --no-cache-dir -r requirements-refresh.txt
       - id: prepare
         name: Reconcile history and score without database credentials
         run: python manual_refresh.py prepare
