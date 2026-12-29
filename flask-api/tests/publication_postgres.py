@@ -10,6 +10,7 @@ import pytest
 from psycopg2.extras import Json
 
 from gameweek_decision import digest
+from manual_refresh import run
 from prediction_publish import publish, restore, roster, scalar
 from prediction_stage import Candidate, Player
 
@@ -31,7 +32,8 @@ def candidate(rows, n):
     meta = dict(season=SEASON, target=18, cutoff=17, source_hash=source, model="fixture",
                 model_hash="a"*64, feature_version="fixture-v1", release=version,
                 observed=(START + timedelta(seconds=n)).isoformat(), players=len(rows), scores=len(rows),
-                deadline=(START + timedelta(hours=1)).isoformat(), run_id=str(n), code_sha="b"*40)
+                deadline=(START + timedelta(hours=1)).isoformat(), zero_scores=sum(p.points == 0 for p in players),
+                run_id=str(n), code_sha="b"*40)
     return Candidate(json.dumps(meta), tuple(players))
 
 
@@ -74,7 +76,20 @@ def test_transaction():
             publish(writer, first, approved_baseline=baseline)
         c.execute("UPDATE private.squad_history SET previous_ids=array_remove(previous_ids,99999)")
         assert snapshot(c) == initial
-        one = publish(writer, first, approved_baseline=baseline)
+        run(writer, first, "compare")
+        with pytest.raises(ValueError, match="Review required"):
+            run(writer, first, "publish", baseline, "19")
+        with pytest.raises(ValueError, match="Reviewed roster changed"):
+            publish(writer, first, approved_baseline=baseline, expected_baseline="wrong")
+        assert snapshot(c) == initial
+        run(writer, first, "publish", baseline, "18")
+        one = json.loads(first.metadata)
+        with closing(connect("fpl_api")) as api:
+            live = scalar(api.cursor(), "SELECT private.optimization_context(%s,%s)", (OWNER, SEASON))
+            assert live["forecastDeadline"] == one["deadline"]
+            assert live["gameweek"] == 18 and live["predictionVersion"] == one["release"]
+            assert live["season"] == SEASON and live["publishedAt"]
+            one["published"] = live["publishedAt"]
         assert saved(c) == initial[0]
         assert publish(writer, first)["published"] == one["published"]
         with closing(connect("postgres")) as recovery:

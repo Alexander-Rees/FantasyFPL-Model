@@ -127,3 +127,48 @@ separate from the API and never grant squad or migration access to the runner.
 Production still needs a restore-tested backup, permission checks, trusted
 artifact retrieval, verified TLS and a reviewed manual comparison before any
 migration or publication. Keep the private migration unapplied until then.
+
+## Protected manual refresh
+
+Manual forecast is dispatch-only. Keep the two legacy workflows disabled.
+The manual job requires a public repository, protected main, a standard Linux
+runner and the forecast-production environment restricted to the main branch.
+No schedule, paid runner, persistent model storage or additional service is used.
+The job stops after 25 minutes. A full attempt reads bootstrap, fixtures and
+one summary per player with bounded retries. Run once in compare mode before
+requesting publication. Each dispatch trains independently from checked data.
+This is unsuitable for periodic polling until model reuse is implemented.
+
+Before dispatch, run the fixture rehearsal in a clean Python 3.11 environment
+from flask-api. This requires neither credentials nor live data.
+
+```sh
+python -m pip install --only-binary=:all: -r requirements-refresh.txt
+PYTHONPATH=. python tests/refresh_rehearsal.py
+```
+
+- Validate the restore-tested private migration sequence through V15. V15
+  exposes the forecast deadline only for the matching prediction release.
+  Recheck squad IDs, release state and API permissions before continuing.
+- Provision a separate non-owner login in fpl_prediction_writer only. Require
+  certificate verification with the provider CA. Configure INGEST_HOST,
+  INGEST_PORT, INGEST_USER, INGEST_PASSWORD and INGEST_CA as environment
+  secrets. Never reuse repository DB settings or API credentials.
+- Dispatch compare from protected main. Unchecked history or ambiguous fixtures
+  stop before training. Training reconciles history, writes a temporary model,
+  pins its digest and verifies it on reload. Only the candidate JSON crosses
+  steps, with a run ID, commit and SHA-256 check. Only the database step gets
+  credentials. The comparison transaction is read-only. Review baseline, prior
+  exclusions, price, club and name changes, score counts and target week.
+- After review, set the environment variable FORECAST_PUBLICATION_SHA to the
+  full approved main SHA. Dispatch publish with the compared baseline and
+  target. This approves the baseline and week, not a byte-identical model from
+  the earlier run. Live changes can produce a different candidate. The job
+  rechecks the baseline under lock and replays the exact committed candidate.
+  Clear the variable after the attempt. A failure after commit requires a
+  context check before retry or rollback.
+- Check authenticated owner context, an actual recommendation and retained
+  results. The dashboard warns at the deadline or after 24 hours, whichever
+  comes first. Missing metadata stays unknown. Review usage and recovery
+  evidence before adding any automatic writer. A scheduled transition has
+  not been validated by a manual dispatch.
