@@ -26,9 +26,8 @@ Wait for finished and checked history through the prior round. Defer any
 unallocated fixture, unknown target kickoff, blank or double. Multi-match
 rounds need explicit aggregation and a new cutoff policy before support.
 No raw history is read here. A versioned bundle needs metrics.json with season,
-version and integer cutoff from verified training history. Current training
-does not supply that cutoff. Establish history completeness, provenance and
-artifact integrity before rollout. Never infer it from an old filename.
+version and integer cutoff from verified training history. Only the opt-in train_model call with bootstrap and cutoff records that
+provenance. Verify the origin and completeness of the summaries before rollout. Never infer it from an old filename.
 
 The proposed release key is a 64-character SHA-256 over source, season, target,
 cutoff, model version, bundle digest and feature version. Bump FEATURE_VERSION
@@ -69,3 +68,62 @@ scripts/test-gameweek-decision.sh
   Keep them isolated from hosted credentials. The optimizer consumes snapshots.
 - The proposal record-predictions.sql writes release metadata. Do not use it
   for replay or as evidence that old scores have a known forecast week.
+
+## Atomic publication rehearsal
+
+The publication library has no scheduler, environment-based connection or
+production entry point. Both legacy jobs are blocked and share the
+fpl-prediction-writer concurrency group. Keep that group for any future manual
+or scheduled writer. Do not enable either old command.
+
+From repository root with the solver test image above and Flask dependencies
+including pytest available to python, run the disposable rehearsal.
+
+```sh
+scripts/test-prediction-publication.sh
+make test
+```
+
+The test exposes a temporary PostgreSQL 17 container on a random loopback port
+and creates synthetic roles, owner, roster and history. It applies the private
+V14 proposal after V11–V13. No login is created by V14. Keep the writer group
+separate from the API and never grant squad or migration access to the runner.
+
+1. Capture the UTC observation time **before** fetching a single bootstrap and
+   fixtures pair. Retain the immutable JSON bytes through scoring. Pass that
+   bootstrap and checked cutoff to train_model when training. Duplicate
+   player-round rows, missing rounds and mismatched totals stop training.
+   Reconciliation cannot prove completeness of zero-minute records. Review
+   extraction coverage separately. Training and HTTP must finish outside locks.
+2. Pass the JSON pair to prediction_stage.stage with the run ID, full code SHA
+   and independently trusted bundle digest. The digest covers metrics, training
+   facts checksum, model, columns and encoders. Never trust a checksum supplied
+   by the same untrusted download. Stage verifies a private copy before joblib
+   loading. It rejects unseen categories, missing scores and invalid raw values.
+   The existing minutes and availability rules still apply. The distribution
+   guard requires three distinct results and at least 10% positive scores.
+3. Review the initial digest of prediction_publish.roster from a read-only
+   snapshot, including every unversioned row. Supply that separately approved
+   digest only for the first publish. Do not calculate approval automatically.
+   Require exact same-season IDs and positions, preserving internal IDs.
+   Departed players remain in place. An addition, disappearance or reclassification
+   blocks the whole refresh pending identity and saved-reference review. Never
+   remove an owned player or manufacture a missing prediction.
+4. Pass the candidate and an idle, non-autocommit dedicated writer connection
+   to prediction_publish.publish. The transaction locks writers, checks saved
+   references, verifies prior state and rejects delayed candidates. Each new
+   publication inserts one immutable V13 label. An exact replay returns the
+   original timestamp without writes. An older historical version cannot
+   replace the current one. The 64-character release hash fits both the column
+   and the optimizer request. Observe publication logs for failed or skipped runs.
+5. Keep one previous roster with scores and metadata in private.prediction_state.
+   No model files or training facts are uploaded by this code. For a rehearsed
+   rollback, stop writers and call prediction_publish.restore with an idle
+   migration-owner connection and the exact bad version. It requires the current
+   roster hash to match, restores prior values under the same lock, removes the
+   bad label and verifies the previous context. Saved squad changes and queued
+   jobs are independent. If drift is detected, stop and investigate from backup.
+
+Production still needs a restore-tested backup, permission checks, trusted
+artifact retrieval, verified TLS and a reviewed manual comparison before any
+migration or publication. Keep the private migration unapplied until then.

@@ -8,8 +8,14 @@ on:
     - cron: '15 17 * * *'
   workflow_dispatch: # Allow manual triggering
 
+concurrency:
+  group: fpl-prediction-writer
+  cancel-in-progress: false
+
 jobs:
   ingest-data:
+    # Legacy writes remain blocked even if the workflow is re-enabled.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

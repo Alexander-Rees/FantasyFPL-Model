@@ -179,7 +179,8 @@ def bundle(base):
     except FileNotFoundError:
         return None
     return dict(season=metrics["season"], version=metrics["version"],
-                cutoff=metrics["cutoff"], digest=digest([metrics["version"], hashes]))
+                cutoff=metrics["cutoff"], history_hash=metrics.get("history_hash"),
+                digest=digest([metrics, hashes]))
 
 
 def fetch():

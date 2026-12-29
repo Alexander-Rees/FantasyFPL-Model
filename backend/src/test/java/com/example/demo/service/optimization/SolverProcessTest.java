@@ -67,20 +67,20 @@ class SolverProcessTest {
     @Test
     void solverAnswersAreTerminal() throws Exception {
         for (String code : new String[] {"INFEASIBLE", "INVALID_INPUT", "SOLVER_TIMEOUT"}) {
-            assertEquals(code, failure("echo '{\"status\":\"rejected\",\"code\":\"" + code + "\"}'", Duration.ofSeconds(10), false));
+            assertEquals(code, failure("read -r request && echo '{\"status\":\"rejected\",\"code\":\"" + code + "\"}'", Duration.ofSeconds(10), false));
         }
     }
 
     @Test
     void timeoutKillsAProcessThatIgnoresItsInput() throws Exception {
-        assertEquals("SOLVER_TIMEOUT", failure("echo $$ > " + temp + "/pid; exec sleep 60", Duration.ofMillis(300), false));
+        assertEquals("SOLVER_TIMEOUT", failure("echo $$ > " + temp + "/pid; exec sleep 60", Duration.ofSeconds(2), false));
         assertStopped();
     }
 
     @Test
     void forcesAProcessThatIgnoresTermination() throws Exception {
         String stubborn = "trap '' TERM; echo $$ > " + temp + "/pid; while :; do sleep 0.1; done";
-        assertEquals("SOLVER_TIMEOUT", failure(stubborn, Duration.ofMillis(300), false));
+        assertEquals("SOLVER_TIMEOUT", failure(stubborn, Duration.ofSeconds(2), false));
         assertStopped();
     }
 

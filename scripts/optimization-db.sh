@@ -7,7 +7,9 @@ STRANGER=33333333-3333-4333-8333-333333333333
 
 start_db() { # network, image providing python3, optional fixture options
   local fixture=${3:-"{}"}
-  db=$(docker run -d --network "$1" --network-alias db -e POSTGRES_PASSWORD=fpl-ci-password postgres:17)
+  local port_args=(--network "$1" --network-alias db)
+  if [[ ${4:-} == loopback ]]; then port_args+=(-p 127.0.0.1::5432); fi
+  db=$(docker run -d "${port_args[@]}" -e POSTGRES_PASSWORD=fpl-ci-password postgres:17)
   for _ in {1..80}; do
     if docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
     sleep 0.5
