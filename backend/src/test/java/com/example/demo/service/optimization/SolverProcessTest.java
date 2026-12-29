@@ -67,7 +67,7 @@ class SolverProcessTest {
     @Test
     void solverAnswersAreTerminal() throws Exception {
         for (String code : new String[] {"INFEASIBLE", "INVALID_INPUT", "SOLVER_TIMEOUT"}) {
-            assertEquals(code, failure("echo '{\"status\":\"rejected\",\"code\":\"" + code + "\"}'", Duration.ofSeconds(10), false));
+            assertEquals(code, failure("read -r request && echo '{\"status\":\"rejected\",\"code\":\"" + code + "\"}'", Duration.ofSeconds(10), false));
         }
     }
 
