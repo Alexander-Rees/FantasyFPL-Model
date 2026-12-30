@@ -37,7 +37,7 @@ def test_unchecked_history_stops_before_training(tmp_path, monkeypatch):
 
 
 def test_candidate_bound_to_run_and_commit():
-    payload = json.dumps([json.dumps(dict(run_id="1", code_sha="abc", season="2026-27")), []]).encode()
+    payload = json.dumps([json.dumps(dict(run_id="1", code_sha="abc", season="2026-27")), [], []]).encode()
     sha = hashlib.sha256(payload).hexdigest()
     with pytest.raises(ValueError, match="digest"):
         manual.load_candidate(payload + b" ", sha, "1", "abc")

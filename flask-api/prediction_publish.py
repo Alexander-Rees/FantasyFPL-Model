@@ -58,8 +58,30 @@ def verify(cur, rows, meta):
           and ctx["excluded"] == ctx["missing"] == ctx["prices"] == 0, "Inconsistent release")
 
 
+def review_roster(cur, before, candidate):
+    existing = {r[1]: r for r in before}
+    incoming = {p.fpl_id: p for p in candidate.players}
+    check(before and len(existing) == len(before) and existing.keys() <= incoming.keys()
+          and all(incoming[i].position == row[3] for i, row in existing.items()), "Roster identity mismatch")
+    additions = sorted(incoming.keys() - existing.keys())
+    codes = dict(candidate.codes)
+    cur.execute("SELECT fpl_id,player_code,name,position,team FROM private.player_admission WHERE season=%s",
+                (CURRENT_SEASON,))
+    approvals = {i: (code, name, position, team) for i, code, name, position, team in cur.fetchall()}
+    for i in approvals.keys() & incoming.keys():
+        check(codes.get(i) == approvals[i][0], "Reviewed player code mismatch")
+    if additions:
+        check(not scalar(cur, "SELECT EXISTS(SELECT FROM public.player WHERE fpl_id=ANY(%s))",
+                         (additions,)), "Player already exists in another season")
+        for i in additions:
+            player = incoming[i]
+            check(approvals.get(i) == (codes.get(i), player.name, player.position, player.team),
+                  "Unapproved addition")
+    return additions
+
+
 def write_rows(cur, rows):
-    # IDs, season and position are immutable. Never insert, delete or reassign a player.
+    # Updating existing rows never reassigns identity or position.
     execute_values(cur, """UPDATE public.player p SET name=v.name,team=v.team,value=v.price,
         total_points=v.total,weekly_points=v.weekly
         FROM (VALUES %s) AS v(id,name,team,price,total,weekly)
@@ -119,17 +141,27 @@ def _publish(conn, candidate, approved_baseline, expected_baseline):
                   and not scalar(cur, "SELECT EXISTS(SELECT FROM private.prediction_release WHERE season=%s)",
                                  (CURRENT_SEASON,)), "Unreviewed baseline")
         incoming = {p.fpl_id: p for p in candidate.players}
-        check(before and set(incoming) == {r[1] for r in before}
-              and all(incoming[r[1]].position == r[3] for r in before), "Roster identity mismatch")
+        additions = review_roster(cur, before, candidate)
         rows = [(r[0], *incoming[r[1]], version) for r in before]
         if old and old["release"] == version:
-            check(digest(rows) == digest(before), "Non-reproducible release")
+            check(not additions and digest(rows) == digest(before), "Non-reproducible release")
             return dict(m, outcome="unchanged", published=old["published"])
         now = scalar(cur, "SELECT clock_timestamp()")
         check(utc(m["observed"]) <= now < utc(m["deadline"]), "Expired or future input")
         if old:
             check(m["target"] >= old["target"] and utc(m["observed"]) > utc(old["observed"]),
                   "Stale input")
+        admitted = []
+        for i in additions:
+            p = incoming[i]
+            local_id = scalar(cur, "SELECT private.admit_player(%s,%s,%s,%s,%s,%s,%s,%s)",
+                              (CURRENT_SEASON, i, dict(candidate.codes)[i], p.value, p.total_points,
+                               p.weekly_points, p.points, version))
+            admitted.append(local_id)
+            rows.append((local_id, *p, version))
+        rows.sort()
+        check(len(rows) == len(incoming), "Incomplete admission")
+        m["admitted"] = additions
         write_rows(cur, rows)
         cur.execute("""INSERT INTO private.prediction_release(season,version,gameweek,fingerprint)
             SELECT %s,%s,%s,private.prediction_fingerprint(%s)
@@ -141,7 +173,7 @@ def _publish(conn, candidate, approved_baseline, expected_baseline):
         cur.execute("""INSERT INTO private.prediction_state(season,metadata,roster_hash,previous)
             VALUES (%s,%s,%s,%s) ON CONFLICT (season) DO UPDATE SET
             metadata=excluded.metadata,roster_hash=excluded.roster_hash,previous=excluded.previous""",
-            (CURRENT_SEASON, Json(m), digest(rows), Json(dict(players=before, metadata=old))))
+            (CURRENT_SEASON, Json(m), digest(rows), Json(dict(players=before, metadata=old, admitted=admitted))))
         check(cur.rowcount == 1, "Missing publication state")
         return m
 
@@ -158,6 +190,18 @@ def restore(conn, expected_version):
         current = roster(cur)
         check(digest(current) == state[1], "Unexpected roster drift")
         rows, old = state[2]["players"], state[2]["metadata"]
+        added = state[2].get("admitted", [])
+        if added:
+            check(set(added) == {r[0] for r in current} - {r[0] for r in rows}, "Recovery ID mismatch")
+            # Serialize against owner sync and never cascade a saved reference.
+            cur.execute("LOCK TABLE public.team_players, private.squad_history IN SHARE MODE")
+            check(not scalar(cur, """SELECT EXISTS(SELECT FROM public.team_players WHERE player_id=ANY(%s))
+                        OR EXISTS(SELECT FROM private.squad_history WHERE previous_ids && %s::bigint[])""",
+                             (added, added)), "Admitted player now referenced")
+            cur.execute("DELETE FROM public.player WHERE id=ANY(%s) AND season=%s AND predicted_points_version=%s",
+                        (added, CURRENT_SEASON, expected_version))
+            check(cur.rowcount == len(added), "Admission rollback mismatch")
+            context(cur)  # Reject dangling FPL IDs in saved lineup JSON before commit.
         write_rows(cur, rows)
         cur.execute("DELETE FROM private.prediction_release WHERE season=%s AND version=%s",
                     (CURRENT_SEASON, expected_version))

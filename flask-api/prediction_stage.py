@@ -29,6 +29,7 @@ class Player(NamedTuple):
 class Candidate:
     metadata: str
     players: tuple[Player, ...]
+    codes: tuple[tuple[int, int], ...] = ()
 
 
 def validate(players):
@@ -91,4 +92,7 @@ def stage(recording: bytes, *, observed, base, expected_digest, run_id, code_sha
     decision.update(observed=observed.isoformat(), deadline=utc(deadline).isoformat(),
                     run_id=run_id, code_sha=code_sha, history_hash=identity["history_hash"],
                     scores=len(scores), zero_scores=sum(p.points == 0 for p in players))
-    return Candidate(json.dumps(decision, sort_keys=True), players)
+    codes = tuple((p["id"], p["code"]) for p in data["elements"] if "code" in p)
+    if any(type(code) is not int or code <= 0 for _, code in codes) or len({c for _, c in codes}) != len(codes):
+        raise ValueError("Invalid player codes")
+    return Candidate(json.dumps(decision, sort_keys=True), players, codes)

@@ -3,7 +3,7 @@ import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import psycopg2
 import pytest
@@ -16,7 +16,13 @@ from prediction_stage import Candidate, Player
 
 OWNER = "11111111-1111-4111-8111-111111111111"
 SEASON = "2026-27"
-START = datetime.now(timezone.utc) - timedelta(minutes=5)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def database_clock():
+    global START
+    with closing(connect("postgres")) as admin:
+        START = scalar(admin.cursor(), "SELECT clock_timestamp()") - timedelta(minutes=5)
 
 
 def connect(user):
@@ -97,7 +103,7 @@ def test_transaction():
         assert snapshot(c) == initial
         one = publish(writer, first, approved_baseline=baseline)
         before = snapshot(c)
-        c.execute("""CREATE FUNCTION abort_write() RETURNS trigger LANGUAGE plpgsql AS $$
+        c.execute("""CREATE OR REPLACE FUNCTION abort_write() RETURNS trigger LANGUAGE plpgsql AS $$
                      BEGIN RAISE EXCEPTION 'injected'; END $$""")
         for trigger in (
             "CREATE TRIGGER fail AFTER UPDATE OF team ON player FOR EACH STATEMENT EXECUTE FUNCTION abort_write()",
@@ -144,3 +150,64 @@ def test_transaction():
             with closing(connect(user)) as denied, pytest.raises(psycopg2.errors.InsufficientPrivilege):
                 denied.set_session(readonly=False)
                 denied.cursor().execute(statement)
+
+
+def test_reviewed_admission():
+    with closing(connect("postgres")) as admin, closing(connect("fixture_writer")) as writer:
+        admin.autocommit = True
+        c = admin.cursor()
+        c.execute("""CREATE OR REPLACE FUNCTION abort_write() RETURNS trigger LANGUAGE plpgsql AS $$
+                     BEGIN RAISE EXCEPTION 'injected'; END $$""")
+        # The synthetic fixture uses explicit internal IDs. Production uses a sequence.
+        c.execute("SELECT setval('player_id_seq', (SELECT max(id) FROM player))")
+        original = snapshot(c)
+        rows = original[1]
+        new = (99999, 692, "Robinson", "DEF", "Hull City", 4.0, 0, 0, 0.0, None)
+        mapped = [(*r[:4], "Hull City" if r[4] == "Club 1" else r[4], *r[5:]) for r in rows]
+        raw = candidate(mapped + [new], 4)
+        added = Candidate(raw.metadata, raw.players, ((692, 669042),))
+        with pytest.raises(ValueError, match="code"):
+            run(writer, raw, "compare")
+        wrong = Candidate(raw.metadata, raw.players[:-1] + (raw.players[-1]._replace(team="Other"),), added.codes)
+        with pytest.raises(ValueError, match="Unapproved"):
+            run(writer, wrong, "compare")
+        with pytest.raises(ValueError, match="Unapproved"):
+            run(writer, candidate(rows + [(99999, 693, *new[2:])], 4), "compare")
+        c.execute("INSERT INTO player(fpl_id,season) VALUES (692,'2025-26')")
+        with pytest.raises(ValueError, match="another season"):
+            run(writer, added, "compare")
+        c.execute("DELETE FROM player WHERE season='2025-26' AND fpl_id=692")
+        run(writer, added, "compare")
+        assert snapshot(c) == original
+        c.execute("""CREATE TRIGGER fail BEFORE INSERT ON private.prediction_release
+                     FOR EACH STATEMENT EXECUTE FUNCTION abort_write()""")
+        with pytest.raises(psycopg2.errors.RaiseException):
+            run(writer, added, "publish", digest(rows), "18")
+        c.execute("DROP TRIGGER fail ON private.prediction_release")
+        assert snapshot(c) == original
+        run(writer, added, "publish", digest(rows), "18")
+        after = roster(c)
+        assert len(after) == len(rows) + 1 and saved(c) == original[0]
+        assert [r[:2] for r in after[:-1]] == [r[:2] for r in rows]
+        local_id = after[-1][0]
+        assert local_id != 692 and after[-1][1] == 692
+        version = json.loads(added.metadata)["release"]
+        assert after[-1][-1] == version
+        c.execute("UPDATE private.squad_history SET previous_ids=array_append(previous_ids,%s)", (local_id,))
+        with closing(connect("postgres")) as recovery, pytest.raises(ValueError, match="referenced"):
+            restore(recovery, version)
+        assert roster(c) == after
+        c.execute("UPDATE private.squad_history SET previous_ids=array_remove(previous_ids,%s)", (local_id,))
+        with closing(connect("postgres")) as recovery:
+            restore(recovery, version)
+        restored = snapshot(c)
+        assert restored[:3] == original[:3]
+        if original[3]:
+            # Recovery consumes the single previous image, retaining the restored release metadata.
+            assert restored[3] == [dict(original[3][0], previous={})]
+        else:
+            assert restored[3] is None
+        for query in ("INSERT INTO player(fpl_id) VALUES (693)",
+                      "UPDATE private.player_admission SET player_code=1"):
+            with writer, pytest.raises(psycopg2.errors.InsufficientPrivilege):
+                writer.cursor().execute(query)

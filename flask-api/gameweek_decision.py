@@ -63,7 +63,7 @@ def roster(data):
         stats = [float(p[k]) for k in STATS if type(p[k]) in (str, int, float)]
         require(len(stats) == len(STATS) and all(map(math.isfinite, stats)))
         require(0 <= float(p["selected_by_percent"]) <= 100 and p["minutes"] >= 0)
-        players.append(([p[k] for k in INTS + TEXT], stats, chance))
+        players.append(([p[k] for k in INTS + TEXT], stats, chance, p.get("code")))
     require({p["team"] for p in data["elements"]} == ids)
     # This season's reviewed feed already contains 691 IDs. Fail closed on shrinkage.
     require(set(range(1, 692)).issubset(p["id"] for p in data["elements"]))

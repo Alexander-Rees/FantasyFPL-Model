@@ -13,6 +13,7 @@ trap cleanup EXIT
 start_db "$network" fpl-optimization-test '{}' loopback
 sql -1 < infra/hosted/V14__prediction_publication.sql
 sql -1 < infra/hosted/V15__forecast_deadline.sql
+sql -1 < infra/hosted/V16__reviewed_player_admission.sql
 sql <<'SQL'
 CREATE ROLE fixture_writer LOGIN PASSWORD 'fpl-ci-password' IN ROLE fpl_prediction_writer;
 UPDATE player SET predicted_points_version=NULL WHERE id>695;
