@@ -86,7 +86,7 @@ make test
 
 The test exposes a temporary PostgreSQL 17 container on a random loopback port
 and creates synthetic roles, owner, roster and history. It applies the private
-V14 proposal after V11–V13. No login is created by V14. Keep the writer group
+V14–V16 migrations after V11–V13. No login is created by V14. Keep the writer group
 separate from the API and never grant squad or migration access to the runner.
 
 1. Capture the UTC observation time **before** fetching a single bootstrap and
@@ -105,10 +105,15 @@ separate from the API and never grant squad or migration access to the runner.
 3. Review the initial digest of prediction_publish.roster from a read-only
    snapshot, including every unversioned row. Supply that separately approved
    digest only for the first publish. Do not calculate approval automatically.
-   Require exact same-season IDs and positions, preserving internal IDs.
-   Departed players remain in place. An addition, disappearance or reclassification
-   blocks the whole refresh pending identity and saved-reference review. Never
-   remove an owned player or manufacture a missing prediction.
+   Preserve all existing IDs and positions. Missing players and position
+   changes block publication. For additions, verify the official season, FPL ID,
+   code, display name, position and club against the feed and check for conflicts
+   with existing identities and saved references. Record approvals by private
+   migration only. V16 approves Robinson (692) without inserting a player.
+   Review the additions in compare. Publication checks again under lock and
+   inserts each approved, scored player with a fresh internal ID in the same
+   transaction. Restore can remove only those new IDs while unreferenced.
+   If a squad or history references one, stop and repair forward.
 4. Pass the candidate and an idle, non-autocommit dedicated writer connection
    to prediction_publish.publish. The transaction locks writers, checks saved
    references, verifies prior state and rejects delayed candidates. Each new
@@ -147,7 +152,7 @@ python -m pip install --only-binary=:all: -r requirements-refresh.txt
 PYTHONPATH=. python tests/refresh_rehearsal.py
 ```
 
-- Validate the restore-tested private migration sequence through V15. V15
+- Validate the restore-tested private migration sequence through V16. V15
   exposes the forecast deadline only for the matching prediction release.
   Recheck squad IDs, release state and API permissions before continuing.
 - Provision a separate non-owner login in fpl_prediction_writer only. Require

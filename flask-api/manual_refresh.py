@@ -19,7 +19,7 @@ from features import CUMSUM_COLS
 from fpl_season import CURRENT_SEASON
 from gameweek_decision import bundle, decide, digest, fetch, utc
 from history_extract import FPL_BASE, history_rows_from_summary, write_facts_csv
-from prediction_publish import check, context, publish, roster, scalar, verify
+from prediction_publish import check, context, publish, review_roster, roster, scalar, verify
 from prediction_stage import Candidate, Player, stage, validate
 from train_model import train_model
 
@@ -74,16 +74,16 @@ def prepare(directory):
     candidate = stage(recording, observed=observed, base=str(directory), expected_digest=report["model_hash"],
                       run_id=os.environ["GITHUB_RUN_ID"], code_sha=os.environ["GITHUB_SHA"])
     print(json.dumps(json.loads(candidate.metadata)))
-    return json.dumps([candidate.metadata, candidate.players], allow_nan=False).encode()
+    return json.dumps([candidate.metadata, candidate.players, candidate.codes], allow_nan=False).encode()
 
 
 def load_candidate(payload, expected, run_id, sha):
     check(hashlib.sha256(payload).hexdigest() == expected, "Candidate digest mismatch")
-    metadata, rows = json.loads(payload)
+    metadata, rows, codes = json.loads(payload)
     meta = json.loads(metadata)
     check(meta["run_id"] == run_id and meta["code_sha"] == sha and meta["season"] == CURRENT_SEASON,
           "Foreign candidate")
-    candidate = Candidate(metadata, tuple(Player(*row) for row in rows))
+    candidate = Candidate(metadata, tuple(Player(*row) for row in rows), tuple(map(tuple, codes)))
     validate(candidate.players)
     return candidate
 
@@ -97,15 +97,15 @@ def compare(conn, candidate):
         current = context(cur)
         existing = {row[1]: row for row in before}
         players = {p.fpl_id: p for p in candidate.players}
-        check(len(existing) == len(before) and existing.keys() == players.keys(), "Roster mismatch")
-        check(all(p.position == existing[i][3] for i, p in players.items()), "Position mismatch")
+        additions = review_roster(cur, before, candidate)
+        matched = [(players[i], row) for i, row in existing.items()]
         check(scalar(cur, "SELECT clock_timestamp()") < utc(meta["deadline"]), "Expired candidate")
-        return dict(baseline=digest(before), players=len(before), target=meta["target"],
+        return dict(baseline=digest(before), players=len(players), additions=additions, target=meta["target"],
                     prior_week=current["week"], prior_excluded=current["excluded"],
                     unversioned=sum(row[-1] is None for row in before),
-                    price_changes=sum(p.value != existing[i][5] for i, p in players.items()),
-                    name_changes=sum(p.name != existing[i][2] for i, p in players.items()),
-                    club_changes=sum(p.team != existing[i][4] for i, p in players.items()),
+                    price_changes=sum(p.value != row[5] for p, row in matched),
+                    name_changes=sum(p.name != row[2] for p, row in matched),
+                    club_changes=sum(p.team != row[4] for p, row in matched),
                     zero_scores=meta["zero_scores"])
 
 
