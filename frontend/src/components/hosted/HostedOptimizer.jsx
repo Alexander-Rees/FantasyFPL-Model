@@ -60,10 +60,29 @@ function checkedJob(job) {
 const when = value => new Date(value).toLocaleString();
 const money = tenths => `£${(tenths / 10).toFixed(1)}M`;
 
-function Freshness({ season, version, gameweek, publishedAt }) {
-  return <p>Predictions for season {season} · model {version} ·{' '}
-    {gameweek ? `Gameweek ${gameweek}` : 'gameweek not recorded'} ·{' '}
-    {publishedAt ? `published ${when(publishedAt)}` : 'publish time not recorded'}</p>;
+function Freshness({ season, version, gameweek, publishedAt, deadline, current = false }) {
+  const [now, setNow] = useState(Date.now);
+  const published = Date.parse(publishedAt);
+  const due = Date.parse(deadline);
+  const known = gameweek && Number.isFinite(published) && published <= now;
+  const expires = Math.min(published + 86400000, Number.isFinite(due) ? due : Infinity);
+  useEffect(() => {
+    if (!current || !known || expires <= now) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [current, known, expires, now]);
+  const utc = stamp => new Date(stamp).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+  return <>
+    <p>{current ? 'Current predictions' : 'Result snapshot'} · {season} · release{' '}
+      <span title={version}>{version?.length > 16 ? version.slice(0, 12) : version || 'unknown'}</span> ·{' '}
+      {gameweek ? `Gameweek ${gameweek}` : 'gameweek not recorded'} ·{' '}
+      {known ? `published ${utc(published)}` : 'publish time not recorded'}</p>
+    {current && (!known ? <p>Prediction freshness is unknown.</p>
+      : now >= expires ? <p className="optimization-error" role="status">
+        {now >= due ? 'The forecast deadline has passed.' : 'Predictions are at least 24 hours old.'}
+        {' '}Check the latest team news before using these results.</p>
+      : Number.isFinite(due) ? <p>Forecast deadline {utc(due)}</p> : <p>Forecast deadline unknown.</p>)}
+  </>;
 }
 
 function Result({ job, outdated }) {
@@ -332,7 +351,9 @@ export default function HostedOptimizer({ token, squadVersion, start }) {
         {unfinished(job) && !submitting && <button type="button" className="optimize-btn cancel-btn" onClick={cancel}
           disabled={notice === 'Cancelling…'}>Cancel</button>}
       </form>
-      {!context.predictionVersion && <p>No complete set of predictions is available yet.</p>}
+      {context.predictionVersion ? <Freshness key={context.predictionVersion} current season={context.season} version={context.predictionVersion}
+        gameweek={context.gameweek} publishedAt={context.publishedAt} deadline={context.forecastDeadline} />
+        : <p>No complete set of predictions is available yet.</p>}
     </div>
     {status && <p role="status" className="optimization-status">{status}</p>}
     {paused && unfinished(job) && <div className="optimization-status"><p role="status">Still working after two minutes. The request is saved,

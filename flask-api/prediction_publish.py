@@ -73,13 +73,13 @@ def write_rows(cur, rows):
     check(cur.rowcount == len(rows) and digest(roster(cur)) == digest(rows), "Score readback mismatch")
 
 
-def publish(conn, candidate, *, approved_baseline=None):
+def publish(conn, candidate, *, approved_baseline=None, expected_baseline=None):
     """The first run requires the reviewed hash of the unlabelled DB snapshot."""
     metadata = json.loads(candidate.metadata)
     audit = {k: metadata[k] for k in ("run_id", "source_hash", "model_hash", "code_sha", "cutoff",
                                       "observed", "players", "scores", "release")}
     try:
-        result = _publish(conn, candidate, approved_baseline)
+        result = _publish(conn, candidate, approved_baseline, expected_baseline)
     except Exception:
         logger.error("Publication %s", json.dumps(dict(audit, outcome="failed",
                                                        finished=datetime.now(timezone.utc).isoformat())))
@@ -90,7 +90,7 @@ def publish(conn, candidate, *, approved_baseline=None):
     return result
 
 
-def _publish(conn, candidate, approved_baseline):
+def _publish(conn, candidate, approved_baseline, expected_baseline):
     check(conn.get_transaction_status() == TRANSACTION_STATUS_IDLE and not conn.autocommit, "Idle connection required")
     validate(candidate.players)
     m = json.loads(candidate.metadata)
@@ -105,6 +105,7 @@ def _publish(conn, candidate, approved_baseline):
                           "AND NOT pg_has_role(current_user, 'fpl_squad_reader', 'USAGE')"),
               "Dedicated writer required")
         before = roster(cur)
+        check(expected_baseline is None or expected_baseline == digest(before), "Reviewed roster changed")
         ctx = context(cur)
         cur.execute("SELECT metadata,roster_hash FROM private.prediction_state WHERE season=%s FOR UPDATE",
                     (CURRENT_SEASON,))

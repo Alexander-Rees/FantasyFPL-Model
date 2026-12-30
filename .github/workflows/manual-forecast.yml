@@ -1,0 +1,61 @@
+name: Manual forecast
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        description: Compare only, or publish after a successful comparison
+        options: [compare, publish]
+        default: compare
+        required: true
+      baseline:
+        description: Reviewed roster digest from compare (publish only)
+        type: string
+      target:
+        description: Reviewed forecast gameweek (publish only)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fpl-prediction-writer
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main' && github.ref_protected && github.event.repository.private == false
+    environment: forecast-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: flask-api
+    env:
+      FPL_SEASON: 2026-27
+      MODEL_VERSION: 2026-27-v1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install --only-binary=:all: --no-cache-dir -r requirements-refresh.txt
+      - id: prepare
+        name: Reconcile history and score without database credentials
+        run: python manual_refresh.py prepare
+      - name: Compare or publish and verify replay
+        env:
+          MODE: ${{ inputs.mode }}
+          BASELINE: ${{ inputs.baseline }}
+          TARGET: ${{ inputs.target }}
+          CANDIDATE_HASH: ${{ steps.prepare.outputs.digest }}
+          APPROVED_SHA: ${{ vars.FORECAST_PUBLICATION_SHA }}
+          INGEST_HOST: ${{ secrets.INGEST_HOST }}
+          INGEST_PORT: ${{ secrets.INGEST_PORT }}
+          INGEST_USER: ${{ secrets.INGEST_USER }}
+          INGEST_PASSWORD: ${{ secrets.INGEST_PASSWORD }}
+          INGEST_CA: ${{ secrets.INGEST_CA }}
+        run: python manual_refresh.py database

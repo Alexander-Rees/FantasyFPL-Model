@@ -95,7 +95,7 @@ test('My Team button submits the current settings and shows the full result', as
   expect(screen.getByText('£0.5M')).toBeVisible();
   expect(screen.getByText('-£2.6M')).toBeVisible();
   expect(screen.getByText(/Sales use listed prices/)).toBeVisible();
-  expect(screen.getByText(/gameweek not recorded/)).toHaveTextContent('publish time not recorded');
+  expect(screen.getByText(/Result snapshot.*gameweek not recorded/)).toHaveTextContent('publish time not recorded');
   const [xi, bench] = screen.getAllByRole('table').filter(table => table.classList.contains('lineup-table'));
   expect(within(xi).getAllByRole('row')).toHaveLength(12);
   expect(within(xi).getAllByRole('row')[1]).toHaveTextContent('0.0');
@@ -328,4 +328,33 @@ test('an unavailable service can be retried', async () => {
   fireEvent.click(screen.getByText('Retry'));
   await flush();
   expect(screen.getByText('Optimization Settings')).toBeVisible();
+});
+
+test('unknown publication stays explicit before submitting', async () => {
+  await open();
+  expect(screen.getByText(/Prediction freshness is unknown/)).toBeVisible();
+});
+
+test('current deadline is UTC and expires independently of a retained result', async () => {
+  jest.setSystemTime(new Date('2030-01-02T11:59:59Z'));
+  handlers['GET optimizations'] = () => reply(200, {
+    ...context, gameweek: 19, publishedAt: '2030-01-02T11:00:00+01:00',
+    forecastDeadline: '2030-01-02T12:00:00Z',
+    latestJob: finished({ gameweek: 18, predictionsPublishedAt: '2030-01-01T10:00:00Z' }),
+  });
+  await open();
+  expect(screen.getByText(/Current predictions/)).toHaveTextContent('Gameweek 19 · published 2030-01-02 10:00 UTC');
+  expect(screen.getByText(/Result snapshot/)).toHaveTextContent('Gameweek 18');
+  expect(screen.getByText(/Forecast deadline 2030/)).toBeVisible();
+  await flush(1000);
+  expect(screen.getByText(/forecast deadline has passed/)).toBeVisible();
+});
+
+test('a missed refresh warns even before the next deadline', async () => {
+  jest.setSystemTime(new Date('2030-01-02T11:00:00Z'));
+  handlers['GET optimizations'] = () => reply(200, {
+    ...context, gameweek: 19, publishedAt: '2030-01-01T11:00:00Z', forecastDeadline: '2030-01-03T11:00:00Z',
+  });
+  await open();
+  expect(screen.getByText(/at least 24 hours old/)).toBeVisible();
 });
