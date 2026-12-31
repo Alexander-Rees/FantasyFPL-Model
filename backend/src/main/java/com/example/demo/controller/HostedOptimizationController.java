@@ -77,6 +77,13 @@ public class HostedOptimizationController {
         return json(200, context);
     }
 
+    @GetMapping("/market")
+    public ResponseEntity<?> market(@AuthenticationPrincipal Jwt jwt) {
+        if (store.context(subject(jwt), season) == null) return ResponseEntity.status(403).build();
+        JsonNode snapshot = store.liveMarket(season);
+        return snapshot == null ? ResponseEntity.noContent().build() : json(200, snapshot);
+    }
+
     @PostMapping
     public ResponseEntity<?> submit(@AuthenticationPrincipal Jwt jwt, HttpServletRequest http,
             @RequestHeader(value = "Idempotency-Key", required = false) String key) throws IOException {

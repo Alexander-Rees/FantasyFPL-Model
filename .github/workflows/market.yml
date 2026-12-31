@@ -1,0 +1,41 @@
+name: Live market
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 0,4,8,12,16,20 * * *'
+    - cron: '41 1-3,5-7,9-11,13-15,17-19,21-23 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: live-market
+  cancel-in-progress: false
+jobs:
+  poll:
+    if: >-
+      (github.event_name == 'workflow_dispatch' || vars.MARKET_SCHEDULE_ENABLED == 'true') &&
+      github.ref == 'refs/heads/main' && github.ref_protected && github.event.repository.private == false
+    environment: market-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: flask-api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          grep -E '^(certifi|charset-normalizer|idna|psycopg2-binary|requests|urllib3)==' requirements-refresh.txt > "$RUNNER_TEMP/deps.txt"
+          python -m pip install --only-binary=:all: --no-cache-dir --no-deps -r "$RUNNER_TEMP/deps.txt"
+      - run: python market_refresh.py fetch
+        env:
+          FIXTURES: ${{ github.event_name == 'workflow_dispatch' || github.event.schedule == '41 0,4,8,12,16,20 * * *' }}
+      - run: python market_refresh.py publish
+        env:
+          INGEST_HOST: ${{ secrets.INGEST_HOST }}
+          INGEST_USER: ${{ secrets.INGEST_USER }}
+          INGEST_PASSWORD: ${{ secrets.INGEST_PASSWORD }}
+          INGEST_CA: ${{ secrets.INGEST_CA }}

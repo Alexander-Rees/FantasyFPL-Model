@@ -250,3 +250,27 @@ def test_scheduled_transition(monkeypatch, tmp_path):
             restore(recovery, meta["release"])
         assert snapshot(c)[:3] == original[:3]
         assert scheduled_baseline(writer) == (baseline, previous)
+
+
+def test_market_isolation():
+    import gzip
+    from pathlib import Path
+    from market_refresh import publish as poll
+
+    data, games = json.loads(gzip.decompress(Path("tests/fixtures/market19.json.gz").read_bytes()))
+    with closing(connect("market_test")) as writer, closing(connect("postgres")) as admin:
+        cur = admin.cursor()
+        fingerprint = "select private.prediction_fingerprint('2026-27')"
+        prior = scalar(cur, fingerprint)
+        poll(writer, START, data, games)
+        data["elements"][0]["now_cost"] += 1
+        games[0]["event"] = None
+        for minutes in (1, 1, 2):
+            poll(writer, START + timedelta(minutes=minutes), data, games)
+        assert scalar(cur, "select count(*) from private.live_change") == 2
+        assert scalar(cur, "select bool_and(checked > changed) from private.live_feed")
+        with pytest.raises(ValueError):
+            poll(writer, START, data, games)
+        assert scalar(cur, fingerprint) == prior
+        with pytest.raises(psycopg2.errors.InsufficientPrivilege):
+            writer.cursor().execute("select * from public.player")

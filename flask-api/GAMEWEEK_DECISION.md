@@ -208,3 +208,23 @@ To stop, delete the repository variable and cancel any active scheduled job.
 Confirm the current fingerprint and publication timestamp before recovery.
 Keep the legacy workflows disabled. A successful scheduled skip verifies
 dispatch only. Record the first real transition separately.
+
+## Live market
+
+Use the separate Live market workflow on protected public main. Apply private
+Flyway V18 after an encrypted restore drill. Configure market-production for
+main only with a dedicated login in fpl_market_writer only, session port 5432,
+and INGEST_HOST, INGEST_USER, INGEST_PASSWORD and INGEST_CA environment secrets.
+Dispatch twice and inspect private.live_feed and private.live_change. Verify
+the publication fingerprint and saved picks before and after. The recorded
+market19.json.gz contains projected public fields from 31 December 2026.
+
+After reviewing free usage, set MARKET_SCHEDULE_ENABLED to true for hourly
+bootstrap checks at minute 41 UTC and fixtures every fourth hour. Delivery
+may lag. At most 744 scheduled polls per 31 days, five minutes each, no
+artifacts or API wake-ups. Disable by removing the variable and cancelling
+active polls. A failed transaction preserves both feeds. Do not copy market
+prices into player or rescore from a poll. Owner reads are on demand under
+My Team. Market and fixture warnings start after two and six hours respectively.
+The change log keeps the last successful observation time and first sighting
+of each changed price or week/kickoff pair. No exact change time is inferred.
