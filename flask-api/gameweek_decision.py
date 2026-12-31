@@ -183,7 +183,7 @@ def bundle(base):
                 digest=digest([metrics, hashes]))
 
 
-def fetch():
+def fetch(include_fixtures=True):
     with requests.Session() as session:
         retry = Retry(total=2, backoff_factor=0.5, respect_retry_after_header=False,
                       status_forcelist=(429, 500, 502, 503, 504))
@@ -195,7 +195,7 @@ def fetch():
             require(response.status_code == 200)
             return response.json()
 
-        return get("bootstrap-static"), get("fixtures")
+        return get("bootstrap-static"), get("fixtures") if include_fixtures else None
 
 
 def main():

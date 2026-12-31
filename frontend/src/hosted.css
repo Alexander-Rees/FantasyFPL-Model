@@ -7,3 +7,9 @@
 .hosted ul { padding: 0; }
 .hosted li { display: flex; justify-content: space-between; gap: .75rem; border-top: 1px solid #dae4e4; padding: .6rem 0; }
 .hosted span { text-align: right; }
+
+.live-market { margin: 1rem 0; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.live-market summary { cursor: pointer; font-weight: 600; padding: .8rem 0; }
+.live-market table { border-collapse: collapse; font-size: .88rem; }
+.live-market td, .live-market th { min-width: 6rem; padding: .55rem; border-bottom: 1px solid #8885; }
+.live-market input { padding: .6rem; max-width: 100%; }

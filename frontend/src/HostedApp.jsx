@@ -1,3 +1,5 @@
+import './hosted.css';
+import LiveMarket from './components/hosted/LiveMarket';
 import React, { useCallback, useEffect, useState, useRef } from 'react';
 import { auth, apiOrigin } from './hostedClient';
 import { BrowserRouter, Routes, Route, Navigate, Link, useNavigate } from 'react-router-dom';
@@ -103,6 +105,7 @@ function Team({ token }) {
         Optimized Predictions{!enabled && ' · Unavailable'}</button>
     </div>
     <section className="tab-content" hidden={tab !== 'myTeam'}>
+      <LiveMarket token={token} />
       <Squad token={token} onLoaded={loaded} onOptimize={() => { setTab('optimized'); setStart(count => count + 1); }} />
       <p>{enabled ? 'AI advice is' : 'Optimization and AI advice are'} not available in this hosted release.</p>
     </section>

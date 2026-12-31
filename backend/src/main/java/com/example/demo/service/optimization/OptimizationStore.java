@@ -31,6 +31,14 @@ public class OptimizationStore {
         return read(db.queryForObject("select private.optimization_context(?, ?)::text", String.class, subject, season));
     }
 
+    public JsonNode liveMarket(String season) {
+        return read(db.queryForObject("""
+                select jsonb_object_agg(kind, payload || jsonb_build_object(
+                    'checked', checked, 'changed', changed))::text
+                from private.live_feed where season = ?
+                """, String.class, season));
+    }
+
     public JsonNode submit(UUID subject, String key, String season, JsonNode request) {
         return read(write("select private.optimization_submit(?, ?, ?, ?::jsonb)::text", String.class,
                 subject, key, season, request.toString()));

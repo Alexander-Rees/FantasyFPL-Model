@@ -15,8 +15,10 @@ sql -1 < infra/hosted/V14__prediction_publication.sql
 sql -1 < infra/hosted/V15__forecast_deadline.sql
 sql -1 < infra/hosted/V16__reviewed_player_admission.sql
 sql -1 < infra/hosted/V17__gw19_player_approvals.sql
+sql -1 < infra/hosted/V18__live_market.sql
 sql <<'SQL'
 CREATE ROLE fixture_writer LOGIN PASSWORD 'fpl-ci-password' IN ROLE fpl_prediction_writer;
+CREATE ROLE market_test LOGIN PASSWORD 'fpl-ci-password' IN ROLE fpl_market_writer;
 UPDATE player SET predicted_points_version=NULL WHERE id>695;
 UPDATE private.hosted_owner SET squad_revision=1;
 INSERT INTO private.squad_history(team_id,revision,previous_ids,lineup,season)
