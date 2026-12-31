@@ -10,7 +10,7 @@ import pytest
 from psycopg2.extras import Json
 
 from gameweek_decision import digest
-from manual_refresh import run
+from manual_refresh import run, scheduled_baseline
 from prediction_publish import publish, restore, roster, scalar
 from prediction_stage import Candidate, Player
 
@@ -66,6 +66,8 @@ def test_transaction():
         admin.autocommit = True
         c = admin.cursor()
         initial = snapshot(c)
+        with pytest.raises(ValueError, match="Manual first"):
+            scheduled_baseline(writer)
         rows = initial[1]
         baseline = digest(rows)
         first, second = candidate(rows, 1), candidate(rows, 2)
@@ -216,3 +218,35 @@ def test_reviewed_admission():
                       "UPDATE private.player_admission SET player_code=1"):
             with writer, pytest.raises(psycopg2.errors.InsufficientPrivilege):
                 writer.cursor().execute(query)
+
+
+def test_scheduled_transition(monkeypatch, tmp_path):
+    import manual_refresh as runner
+
+    with closing(connect("postgres")) as admin, closing(connect("fixture_writer")) as writer:
+        admin.autocommit = True
+        c = admin.cursor()
+        original = snapshot(c)
+        baseline, previous = scheduled_baseline(writer)
+        assert previous == 18
+        raw = candidate(original[1], 10)
+        meta = dict(json.loads(raw.metadata), target=19, cutoff=18)
+        meta["release"] = digest([SEASON, 19, 18, meta["source_hash"], "fixture", "a"*64, "fixture-v1"])
+        payload = json.dumps([json.dumps(meta), raw.players, []]).encode()
+        (tmp_path / "forecast.json").write_bytes(payload)
+        import hashlib
+        for key, value in dict(GITHUB_EVENT_NAME="schedule", GITHUB_REF="refs/heads/main",
+                               GITHUB_REF_PROTECTED="true", SCHEDULE_ENABLED="true", RUNNER_TEMP=str(tmp_path),
+                               GITHUB_RUN_ID="10", GITHUB_SHA="b"*40, PREVIOUS="18", SCHEDULE_BASELINE=baseline,
+                               CANDIDATE_HASH=hashlib.sha256(payload).hexdigest()).items():
+            monkeypatch.setenv(key, value)
+        monkeypatch.setattr("sys.argv", ["manual_refresh.py", "database"])
+        monkeypatch.setattr(runner, "database_step", lambda env, fn: fn(writer))
+        assert runner.main() == 0
+        assert scheduled_baseline(writer)[1] == 19
+        with pytest.raises(ValueError, match="baseline changed"):
+            runner.main()
+        with closing(connect("postgres")) as recovery:
+            restore(recovery, meta["release"])
+        assert snapshot(c)[:3] == original[:3]
+        assert scheduled_baseline(writer) == (baseline, previous)

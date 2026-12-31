@@ -57,3 +57,40 @@ def test_dispatch_requires_protected_main_and_explicit_publication_sha(monkeypat
     monkeypatch.delenv("APPROVED_SHA", raising=False)
     with pytest.raises(ValueError, match="approval"):
         manual.main()
+
+
+def test_scheduled_eligibility():
+    probe = dict(action="defer", reason="model_missing", target=19, cutoff=18)
+    assert manual.scheduled_due(probe, 18)
+    assert not manual.scheduled_due(probe, 19)
+    for reason in ("history_pending", "double_gameweek", "blank_gameweek", "season_complete"):
+        assert not manual.scheduled_due(dict(probe, reason=reason), 18)
+    for previous in (17, 20):
+        with pytest.raises(ValueError):
+            manual.scheduled_due(probe, previous)
+    with pytest.raises(ValueError):
+        manual.scheduled_due(dict(probe, action="invalid"), 18)
+
+
+def test_same_week_never_trains(monkeypatch, tmp_path, capsys):
+    with gzip.open(Path(__file__).parents[1] / "fixtures/gw18.json.gz") as recording:
+        data, fixtures = json.load(recording)
+    monkeypatch.setattr(manual, "fetch", lambda: (data, fixtures))
+    clock = Mock()
+    clock.now.return_value = utc("2026-12-29T14:00:00Z")
+    monkeypatch.setattr(manual, "datetime", clock)
+    monkeypatch.setattr(manual, "train", Mock(side_effect=AssertionError))
+    assert manual.prepare(tmp_path, 18) is None
+    assert "week_already_published" in capsys.readouterr().out
+    data["events"][16]["data_checked"] = False
+    assert manual.prepare(tmp_path, 17) is None
+    assert "history_pending" in capsys.readouterr().out
+
+
+def test_schedule_requires_opt_in(monkeypatch, tmp_path):
+    monkeypatch.setattr("sys.argv", ["manual_refresh.py", "baseline"])
+    for k, v in dict(GITHUB_EVENT_NAME="schedule", GITHUB_REF="refs/heads/main",
+                     GITHUB_REF_PROTECTED="true", RUNNER_TEMP=str(tmp_path), SCHEDULE_ENABLED="false").items():
+        monkeypatch.setenv(k, v)
+    with pytest.raises(ValueError, match="disabled"):
+        manual.main()

@@ -1,4 +1,4 @@
-"""One protected, manual forecast run. Only the final step receives database settings."""
+"""Protected manual and weekly forecasts. Scoring never receives database settings."""
 import argparse
 import hashlib
 import json
@@ -65,9 +65,42 @@ def train(recording, observed, directory):
     return dict(decision, action="trained", reason="reconciled", model_hash=bundle(str(directory))["digest"])
 
 
-def prepare(directory):
+def scheduled_due(report, previous):
+    check(report["action"] != "invalid", "Invalid FPL input")
+    if report["reason"] != "model_missing":
+        return False
+    target = report["target"]
+    check(target == report["cutoff"] + 1 and previous <= target <= previous + 1,
+          "Review skipped or regressed gameweek")
+    return target > previous
+
+
+def scheduled_baseline(conn):
+    with conn, conn.cursor() as cur:
+        cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        cur.execute("SET LOCAL statement_timeout='10s'")
+        cur.execute("SELECT metadata,roster_hash FROM private.prediction_state WHERE season=%s",
+                    (CURRENT_SEASON,))
+        state = cur.fetchone()
+        check(state and state[0], "Manual first publication required")
+        meta, baseline = state
+        rows = roster(cur)
+        check(digest(rows) == baseline and meta["season"] == CURRENT_SEASON
+              and meta["target"] == meta["cutoff"] + 1, "Invalid scheduled baseline")
+        verify(cur, rows, meta)
+        return baseline, meta["target"]
+
+
+def prepare(directory, previous=None):
     observed = datetime.now(timezone.utc)
     recording = json.dumps(fetch(), allow_nan=False).encode()
+    if previous is not None:
+        probe = decide(*json.loads(recording), observed, CURRENT_SEASON)
+        if not scheduled_due(probe, previous):
+            if probe["reason"] == "model_missing":
+                probe.update(action="skip", reason="week_already_published")
+            print(json.dumps(probe))
+            return None
     report = train(recording, observed, directory)
     if report["action"] != "trained":
         print(json.dumps(report))
@@ -138,33 +171,55 @@ def connect(ca):
                             sslrootcert=str(ca), connect_timeout=10)
 
 
+def database_step(env, callback):
+    check(all(env.get("INGEST_" + k) for k in ("CA", "HOST", "PORT", "USER", "PASSWORD")),
+          "Missing dedicated credentials")
+    with TemporaryDirectory() as tmp:
+        ca = Path(tmp) / "root.crt"
+        ca.write_text(env["INGEST_CA"])
+        with closing(connect(ca)) as conn:
+            return callback(conn)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("step", choices=("prepare", "database"))
+    parser.add_argument("step", choices=("baseline", "prepare", "database"))
     args = parser.parse_args()
     env = os.environ
-    check(env["GITHUB_EVENT_NAME"] == "workflow_dispatch" and env["GITHUB_REF"] == "refs/heads/main"
+    scheduled = env["GITHUB_EVENT_NAME"] == "schedule"
+    check((scheduled or env["GITHUB_EVENT_NAME"] == "workflow_dispatch") and env["GITHUB_REF"] == "refs/heads/main"
           and env["GITHUB_REF_PROTECTED"] == "true", "Protected main required")
     path = Path(env["RUNNER_TEMP"]) / "forecast.json"
-    if args.step == "prepare":
+    if scheduled:
+        check(env.get("SCHEDULE_ENABLED") == "true", "Schedule disabled")
+    if args.step == "baseline":
+        check(scheduled, "Schedule only")
+        baseline, previous = database_step(env, scheduled_baseline)
+        with open(env["GITHUB_OUTPUT"], "a") as out:
+            print(f"baseline={baseline}\nprevious={previous}", file=out)
+    elif args.step == "prepare":
         with TemporaryDirectory() as tmp:
-            payload = prepare(Path(tmp))
+            payload = prepare(Path(tmp), int(env["PREVIOUS"]) if scheduled else None)
         if payload is None:
-            return 2
+            return 0 if scheduled else 2
         path.write_bytes(payload)
         with open(env["GITHUB_OUTPUT"], "a") as out:
             print("digest=" + hashlib.sha256(payload).hexdigest(), file=out)
     else:
-        check(env["MODE"] == "compare" or (env["MODE"] == "publish"
-              and env.get("APPROVED_SHA") == env["GITHUB_SHA"]), "Release approval required")
+        if not scheduled:
+            check(env["MODE"] == "compare" or (env["MODE"] == "publish"
+                  and env.get("APPROVED_SHA") == env["GITHUB_SHA"]), "Release approval required")
         candidate = load_candidate(path.read_bytes(), env["CANDIDATE_HASH"], env["GITHUB_RUN_ID"], env["GITHUB_SHA"])
-        check(all(env.get("INGEST_" + k) for k in ("CA", "HOST", "PORT", "USER", "PASSWORD")),
-              "Missing dedicated credentials")
-        with TemporaryDirectory() as tmp:
-            ca = Path(tmp) / "root.crt"
-            ca.write_text(env["INGEST_CA"])
-            with closing(connect(ca)) as conn:
-                run(conn, candidate, env["MODE"], env.get("BASELINE", ""), env.get("TARGET", ""))
+
+        def submit(conn):
+            if scheduled:
+                baseline, previous = scheduled_baseline(conn)
+                check(baseline == env["SCHEDULE_BASELINE"] and str(previous) == env["PREVIOUS"],
+                      "Scheduled baseline changed")
+                return run(conn, candidate, "publish", baseline, str(previous + 1))
+            return run(conn, candidate, env["MODE"], env.get("BASELINE", ""), env.get("TARGET", ""))
+
+        database_step(env, submit)
     return 0
 
 

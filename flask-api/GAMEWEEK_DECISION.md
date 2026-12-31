@@ -129,20 +129,19 @@ separate from the API and never grant squad or migration access to the runner.
    bad label and verifies the previous context. Saved squad changes and queued
    jobs are independent. If drift is detected, stop and investigate from backup.
 
-Production still needs a restore-tested backup, permission checks, trusted
-artifact retrieval, verified TLS and a reviewed manual comparison before any
-migration or publication. Keep the private migration unapplied until then.
+Before cutover, verify an encrypted restore, grants, TLS and trusted model provenance.
+Apply private migrations through Flyway. Review a manual comparison before the first publication.
 
 ## Protected manual refresh
 
-Manual forecast is dispatch-only. Keep the two legacy workflows disabled.
+Use workflow_dispatch for comparison or reviewed manual publication. Keep the two legacy workflows disabled.
 The manual job requires a public repository, protected main, a standard Linux
 runner and the forecast-production environment restricted to the main branch.
-No schedule, paid runner, persistent model storage or additional service is used.
+No paid runner, persistent model storage or additional service is used.
 The job stops after 25 minutes. A full attempt reads bootstrap, fixtures and
 one summary per player with bounded retries. Run once in compare mode before
 requesting publication. Each dispatch trains independently from checked data.
-This is unsuitable for periodic polling until model reuse is implemented.
+Never schedule the manual full training path for same-week polling.
 
 Before dispatch, run the fixture rehearsal in a clean Python 3.11 environment
 from flask-api. This requires neither credentials nor live data.
@@ -177,3 +176,35 @@ PYTHONPATH=. python tests/refresh_rehearsal.py
   comes first. Missing metadata stays unknown. Review usage and recovery
   evidence before adding any automatic writer. A scheduled transition has
   not been validated by a manual dispatch.
+
+## Bounded weekly publication
+
+The repository variable FORECAST_SCHEDULE_ENABLED must equal true. Leave it unset
+until a manual release, replay, recovery drill, live recommendation and free
+allowance review have passed. Only scheduled events on protected public main
+can use this path. Manual publication still requires its separate SHA approval.
+
+At 05:23 and 17:23 UTC the same workflow verifies the current metadata,
+fingerprint and roster in a read-only transaction. Scoring receives no database
+credentials. It reads one bootstrap and fixture pair. A published week or
+incomplete history stops before player summaries. Only the immediately following
+week with newly checked history trains. It uses the original pair throughout.
+Same-week price and injury changes require a manual review and dispatch.
+There is no persistent model cache. This policy limits automatic updates to
+one per new week and can leave the 24-hour stale warning visible between rounds.
+
+Before writing, verify the same prior version and week again. Publication
+rechecks the baseline under lock and replays the candidate. Missing releases,
+drift, skipped weeks and unapproved additions require intervention. Never
+bootstrap a first publication automatically. A failed run leaves the last
+committed snapshot available. Check release state before retrying.
+
+At most 62 scheduled attempts in a 31-day month, each capped at 25 minutes.
+Two public requests on a normal skip, two plus one per player on a full run,
+before bounded retries. No artifact uploads, paid runner or API wake-up.
+Check the Actions run history for failures or missed dispatches and review
+database usage and transfer each billing period. Cron times are approximate.
+To stop, delete the repository variable and cancel any active scheduled job.
+Confirm the current fingerprint and publication timestamp before recovery.
+Keep the legacy workflows disabled. A successful scheduled skip verifies
+dispatch only. Record the first real transition separately.
