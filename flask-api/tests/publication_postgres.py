@@ -9,7 +9,7 @@ import psycopg2
 import pytest
 from psycopg2.extras import Json
 
-from gameweek_decision import digest
+from gameweek_decision import digest, utc
 from manual_refresh import run, scheduled_baseline
 from prediction_publish import publish, restore, roster, scalar
 from prediction_stage import Candidate, Player
@@ -94,12 +94,13 @@ def test_transaction():
         one = json.loads(first.metadata)
         with closing(connect("fpl_api")) as api:
             live = scalar(api.cursor(), "SELECT private.optimization_context(%s,%s)", (OWNER, SEASON))
+            assert live["livePrices"] is None
             assert live["forecastDeadline"] == one["deadline"]
             assert live["gameweek"] == 18 and live["predictionVersion"] == one["release"]
             assert live["season"] == SEASON and live["publishedAt"]
             one["published"] = live["publishedAt"]
         assert saved(c) == initial[0]
-        assert publish(writer, first)["published"] == one["published"]
+        assert utc(publish(writer, first)["published"]) == utc(one["published"])
         with closing(connect("postgres")) as recovery:
             restore(recovery, one["release"])
         assert snapshot(c) == initial
@@ -137,7 +138,7 @@ def test_transaction():
         with closing(connect("postgres")) as recovery:
             restore(recovery, two["release"])
         assert roster(c) == before[1] and saved(c) == initial[0]
-        assert publish(writer, first)["published"] == one["published"]
+        assert utc(publish(writer, first)["published"]) == utc(one["published"])
         with closing(connect("fixture_writer")) as other, ThreadPoolExecutor(2) as pool:
             futures = [pool.submit(publish, conn, second) for conn in (writer, other)]
             assert sorted(f.result()["outcome"] for f in futures) == ["published", "unchanged"]
@@ -272,5 +273,12 @@ def test_market_isolation():
         with pytest.raises(ValueError):
             poll(writer, START, data, games)
         assert scalar(cur, fingerprint) == prior
+        # The synthetic roster uses FPL IDs offset by 5000. Match just one internal ID.
+        cur.execute("UPDATE public.player SET fpl_id=1 WHERE id=2")
+        query = "SELECT private.optimization_context(%s,%s)"
+        live = scalar(cur, query, (OWNER, SEASON))
+        assert live["livePrices"]["byPlayer"] == {"2": 63}
+        assert scalar(cur, query, ("33333333-3333-4333-8333-333333333333", SEASON)) is None
+        admin.rollback()
         with pytest.raises(psycopg2.errors.InsufficientPrivilege):
             writer.cursor().execute("select * from public.player")

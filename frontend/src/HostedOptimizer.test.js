@@ -358,3 +358,22 @@ test('a missed refresh warns even before the next deadline', async () => {
   await open();
   expect(screen.getByText(/at least 24 hours old/)).toBeVisible();
 });
+
+test('rechecks listed-price affordability without submitting or rewriting the snapshot', async () => {
+  const latestJob = finished();
+  const byPlayer = { 2: 60, 3: 56, 98: 50, 99: 50 };
+  handlers['GET optimizations'] = () => reply(200, {
+    ...context, latestJob, livePrices: { checked: new Date().toISOString(), byPlayer: { ...byPlayer } },
+  });
+  await open();
+  expect(screen.getByText(/Over budget by £0.1m/)).toBeTruthy();
+  byPlayer[2] = 59;
+  fireEvent.click(screen.getByText('Recheck latest prices'));
+  await flush();
+  expect(screen.getByText(/Estimated balance at listed prices: £0.0m/)).toBeTruthy();
+  expect(screen.getByText(/Player 2 £5.2m → £5.9m/)).toBeTruthy();
+  expect(calls('POST optimizations')).toHaveLength(0);
+  expect(latestJob.result.budget.remainingTenths).toBe(10);
+  await flush(7200000);
+  expect(screen.getByText(/Prices are missing or stale/)).toBeTruthy();
+});

@@ -1,3 +1,4 @@
+import Affordability from './Affordability';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiOrigin } from '../../hostedClient';
 import OptimizationResults from '../OptimizationResults';
@@ -85,7 +86,7 @@ function Freshness({ season, version, gameweek, publishedAt, deadline, current =
   </>;
 }
 
-function Result({ job, outdated }) {
+function Result({ job, outdated, live, reload, busy }) {
   const { result } = job;
   const { currentLineupPoints: current, currentSquadBestPoints: best } = result.comparison;
   const baseline = current ?? (result.mode === 'LINEUP' ? null : best);
@@ -116,8 +117,10 @@ function Result({ job, outdated }) {
         squad and official FPL team stay unchanged.</p>
       {baseline === null && <p>Your current lineup is not saved here, so there is nothing to compare this with.</p>}
       {result.mode === 'TRANSFERS' && result.transfers.length === 0 && <p>No transfer improves this team enough to suggest it.</p>}
+      {!outdated && (result.mode === 'NEW_SQUAD' || result.transfers.length > 0) &&
+        <Affordability result={result} live={live} reload={reload} busy={busy} />}
       {result.budget?.saleValues && <p>Sales use listed prices. FPL may pay you less for players who have risen in price.</p>}
-      <p>Injury and availability news is not recorded here. Check it before the deadline.
+      <p>Check injury and availability news in My Team before the deadline.
         {result.data?.unusablePlayers > 0 && ` ${result.data.unusablePlayers} players without a price or prediction were left out.`}</p>
     </div>
   </OptimizationResults>;
@@ -363,6 +366,6 @@ export default function HostedOptimizer({ token, squadVersion, start }) {
       {attempt.current && <button className="optimize-btn" onClick={submit}>Retry</button>}</div>}
     {failed && !error && <div role="alert" className="optimization-error">{job.message || 'Optimization failed.'}{' '}
       <button className="optimize-btn" onClick={submit}>Try again</button></div>}
-    {job?.status === 'completed' && <Result job={job} outdated={outdated} />}
+    {job?.status === 'completed' && <Result job={job} outdated={outdated} live={context.livePrices} reload={reload} busy={busy} />}
   </>;
 }
