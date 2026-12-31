@@ -163,16 +163,21 @@ def test_reviewed_admission():
         original = snapshot(c)
         rows = original[1]
         new = (99999, 692, "Robinson", "DEF", "Hull City", 4.0, 0, 0, 0.0, None)
-        mapped = [(*r[:4], "Hull City" if r[4] == "Club 1" else r[4], *r[5:]) for r in rows]
-        raw = candidate(mapped + [new], 4)
-        added = Candidate(raw.metadata, raw.players, ((692, 669042),))
+        additions = [new,
+                     (100000, 693, "Ezenwata", "FWD", "Chelsea", 4.5, 0, 0, 1.0, None),
+                     (100001, 694, "Kindon", "DEF", "Sunderland", 4.0, 0, 0, 0.0, None),
+                     (100002, 695, "Scott", "MID", "Sunderland", 4.5, 0, 0, 0.0, None)]
+        clubs = {"Club 1": "Hull City", "Club 2": "Chelsea", "Club 3": "Sunderland"}
+        mapped = [(*r[:4], clubs.get(r[4], r[4]), *r[5:]) for r in rows]
+        raw = candidate(mapped + additions, 4)
+        added = Candidate(raw.metadata, raw.players, ((692, 669042), (693, 630811), (694, 578589), (695, 610820)))
         with pytest.raises(ValueError, match="code"):
             run(writer, raw, "compare")
         wrong = Candidate(raw.metadata, raw.players[:-1] + (raw.players[-1]._replace(team="Other"),), added.codes)
         with pytest.raises(ValueError, match="Unapproved"):
             run(writer, wrong, "compare")
         with pytest.raises(ValueError, match="Unapproved"):
-            run(writer, candidate(rows + [(99999, 693, *new[2:])], 4), "compare")
+            run(writer, candidate(rows + [(99999, 696, *new[2:])], 4), "compare")
         c.execute("INSERT INTO player(fpl_id,season) VALUES (692,'2025-26')")
         with pytest.raises(ValueError, match="another season"):
             run(writer, added, "compare")
@@ -187,10 +192,10 @@ def test_reviewed_admission():
         assert snapshot(c) == original
         run(writer, added, "publish", digest(rows), "18")
         after = roster(c)
-        assert len(after) == len(rows) + 1 and saved(c) == original[0]
-        assert [r[:2] for r in after[:-1]] == [r[:2] for r in rows]
+        assert len(after) == len(rows) + len(additions) and saved(c) == original[0]
+        assert [r[:2] for r in after[:len(rows)]] == [r[:2] for r in rows]
         local_id = after[-1][0]
-        assert local_id != 692 and after[-1][1] == 692
+        assert [r[1:5] for r in after[len(rows):]] == [r[1:5] for r in additions]
         version = json.loads(added.metadata)["release"]
         assert after[-1][-1] == version
         c.execute("UPDATE private.squad_history SET previous_ids=array_append(previous_ids,%s)", (local_id,))

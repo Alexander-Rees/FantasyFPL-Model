@@ -86,7 +86,7 @@ make test
 
 The test exposes a temporary PostgreSQL 17 container on a random loopback port
 and creates synthetic roles, owner, roster and history. It applies the private
-V14–V16 migrations after V11–V13. No login is created by V14. Keep the writer group
+V14–V17 migrations after V11–V13. No login is created by V14. Keep the writer group
 separate from the API and never grant squad or migration access to the runner.
 
 1. Capture the UTC observation time **before** fetching a single bootstrap and
@@ -109,7 +109,7 @@ separate from the API and never grant squad or migration access to the runner.
    changes block publication. For additions, verify the official season, FPL ID,
    code, display name, position and club against the feed and check for conflicts
    with existing identities and saved references. Record approvals by private
-   migration only. V16 approves Robinson (692) without inserting a player.
+   migration only. V16 approves Robinson (692). V17 approves Ezenwata (693), Kindon (694) and Scott (695). Neither migration inserts players.
    Review the additions in compare. Publication checks again under lock and
    inserts each approved, scored player with a fresh internal ID in the same
    transaction. Restore can remove only those new IDs while unreferenced.
@@ -152,7 +152,7 @@ python -m pip install --only-binary=:all: -r requirements-refresh.txt
 PYTHONPATH=. python tests/refresh_rehearsal.py
 ```
 
-- Validate the restore-tested private migration sequence through V16. V15
+- Validate the restore-tested private migration sequence through V17. V15
   exposes the forecast deadline only for the matching prediction release.
   Recheck squad IDs, release state and API permissions before continuing.
 - Provision a separate non-owner login in fpl_prediction_writer only. Require
