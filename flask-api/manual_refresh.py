@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import statistics
 import sys
 import time
 from contextlib import closing
@@ -100,7 +101,10 @@ def compare(conn, candidate):
         additions = review_roster(cur, before, candidate)
         matched = [(players[i], row) for i, row in existing.items()]
         check(scalar(cur, "SELECT clock_timestamp()") < utc(meta["deadline"]), "Expired candidate")
-        return dict(baseline=digest(before), players=len(players), additions=additions, target=meta["target"],
+        scores = [p.points for p in players.values()]
+        return dict(min_score=min(scores), median_score=statistics.median(scores),
+                    mean_score=statistics.mean(scores), max_score=max(scores),
+                    baseline=digest(before), players=len(players), additions=additions, target=meta["target"],
                     prior_week=current["week"], prior_excluded=current["excluded"],
                     unversioned=sum(row[-1] is None for row in before),
                     price_changes=sum(p.value != row[5] for p, row in matched),
