@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import replays from './replaySummary.json';
 import report from './historySummary.json';
 
 const total = field => report.seasons.reduce((sum, item) => sum + item[field], 0).toLocaleString('en-GB');
@@ -6,6 +7,7 @@ const date = value => new Date(value).toLocaleString('en-GB');
 
 export default function Performance({ feed, loading }) {
   const [season, select] = useState(report.seasons[report.seasons.length - 1].season);
+  const replay = replays.find(item => item.season === season);
   const { models, sample, weeks } = report.seasons.find(item => item.season === season);
   return <section className="performance">
     <h3>Pre-deadline forecasts</h3>
@@ -29,6 +31,18 @@ export default function Performance({ feed, loading }) {
       Positive bias means overprediction. All values are in FPL points.</p>
     <p>These reconstructed averages use at least five prior recorded rounds. Doubles count together,
       zero-minute players count and blanks are omitted. These results do not measure the production model.</p>
+    {replay && <>
+      <h3>Walk-forward replay · GW31–38</h3>
+      <p>{replay.sample.toLocaleString('en-GB')} of {replay.recorded.toLocaleString('en-GB')} recorded player-gameweeks
+        had five prior rounds and a previous appearance. All three methods use this same group.</p>
+      <table><thead><tr><th>Method</th><th>MAE</th><th>RMSE</th><th>Bias</th></tr></thead>
+        <tbody>{[['forest', 'Forest'], ['mean', 'Season so far'], ['form', 'Last five']].map(([key, title]) =>
+          <tr key={key}><th scope="row">{title}</th>
+            {['mae','rmse','bias'].map(metric => <td key={metric}>{replay.models[key][metric].toFixed(3)}</td>)}</tr>)}</tbody>
+      </table>
+      <p>Each week the forest refits on earlier rounds using production features and prior prices.
+        Historical deadline news and availability are missing. Live minutes adjustments are excluded.</p>
+    </>}
     <a href={'https://github.com/vaastav/Fantasy-Premier-League/tree/' + report.revision}>Historical data by Vaastav Anand</a>
   </section>;
 }
