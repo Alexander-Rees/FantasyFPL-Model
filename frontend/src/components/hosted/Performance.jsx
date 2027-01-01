@@ -32,7 +32,7 @@ export default function Performance({ feed, loading }) {
     <p>These reconstructed averages use at least five prior recorded rounds. Doubles count together,
       zero-minute players count and blanks are omitted. These results do not measure the production model.</p>
     {replay && <>
-      <h3>Walk-forward replay · GW31–38</h3>
+      <h3>Walk-forward replay · GW{replay.first}–{replay.last}</h3>
       <p>{replay.sample.toLocaleString('en-GB')} of {replay.recorded.toLocaleString('en-GB')} recorded player-gameweeks
         had five prior rounds and a previous appearance. All three methods use this same group.</p>
       <table><thead><tr><th>Method</th><th>MAE</th><th>RMSE</th><th>Bias</th></tr></thead>
@@ -40,8 +40,18 @@ export default function Performance({ feed, loading }) {
           <tr key={key}><th scope="row">{title}</th>
             {['mae','rmse','bias'].map(metric => <td key={metric}>{replay.models[key][metric].toFixed(3)}</td>)}</tr>)}</tbody>
       </table>
-      <p>Each week the forest refits on earlier rounds using production features and prior prices.
+      <p>Each week the forest refits on earlier rounds using prior prices and recorded player statistics.
+        {!replay.position && ' Player positions are unavailable. Clubs come from the opposing roster.'}
+        {!replay.expected && ' Expected goals and assists are excluded because coverage is incomplete.'}
         Historical deadline news and availability are missing. Live minutes adjustments are excluded.</p>
+      {replay.matched != null && <>
+        <h3>Team xG coverage</h3>
+        <p>Player xG sums matched the opposing team’s xG conceded within rounding tolerance
+          for {replay.matched} of 760 team appearances. Both sides passed in {replay.paired} of 380 matches.</p>
+        <p>This checks consistency within the archive. It requires 11 recorded starters and agreement
+          among at least two opponents who played 90 minutes. Missing or conflicting values are excluded.
+          The replay does not use these team totals.</p>
+      </>}
     </>}
     <a href={'https://github.com/vaastav/Fantasy-Premier-League/tree/' + report.revision}>Historical data by Vaastav Anand</a>
   </section>;

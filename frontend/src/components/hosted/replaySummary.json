@@ -1,8 +1,224 @@
 [
   {
+    "season": "2016-17",
+    "first": 31,
+    "last": 38,
+    "sample": 4011,
+    "recorded": 5312,
+    "position": false,
+    "expected": false,
+    "models": {
+      "mean": {
+        "mae": 1.698,
+        "rmse": 2.701,
+        "bias": -0.118
+      },
+      "form": {
+        "mae": 1.601,
+        "rmse": 2.711,
+        "bias": -0.093
+      },
+      "forest": {
+        "mae": 1.582,
+        "rmse": 2.667,
+        "bias": -0.042
+      }
+    }
+  },
+  {
+    "season": "2017-18",
+    "first": 31,
+    "last": 38,
+    "sample": 3523,
+    "recorded": 4531,
+    "position": false,
+    "expected": false,
+    "models": {
+      "mean": {
+        "mae": 1.687,
+        "rmse": 2.655,
+        "bias": -0.136
+      },
+      "form": {
+        "mae": 1.619,
+        "rmse": 2.715,
+        "bias": -0.161
+      },
+      "forest": {
+        "mae": 1.625,
+        "rmse": 2.736,
+        "bias": -0.057
+      }
+    }
+  },
+  {
+    "season": "2018-19",
+    "first": 31,
+    "last": 38,
+    "sample": 3501,
+    "recorded": 4368,
+    "position": false,
+    "expected": false,
+    "models": {
+      "mean": {
+        "mae": 1.677,
+        "rmse": 2.678,
+        "bias": -0.17
+      },
+      "form": {
+        "mae": 1.72,
+        "rmse": 2.826,
+        "bias": -0.062
+      },
+      "forest": {
+        "mae": 1.679,
+        "rmse": 2.786,
+        "bias": -0.025
+      }
+    }
+  },
+  {
+    "season": "2019-20",
+    "first": 40,
+    "last": 47,
+    "sample": 4012,
+    "recorded": 5243,
+    "position": false,
+    "expected": false,
+    "models": {
+      "mean": {
+        "mae": 1.573,
+        "rmse": 2.458,
+        "bias": 0.045
+      },
+      "form": {
+        "mae": 1.496,
+        "rmse": 2.496,
+        "bias": 0.084
+      },
+      "forest": {
+        "mae": 1.522,
+        "rmse": 2.524,
+        "bias": 0.106
+      }
+    }
+  },
+  {
+    "season": "2020-21",
+    "first": 31,
+    "last": 38,
+    "sample": 3787,
+    "recorded": 5215,
+    "position": true,
+    "expected": false,
+    "models": {
+      "mean": {
+        "mae": 1.668,
+        "rmse": 2.646,
+        "bias": 0.044
+      },
+      "form": {
+        "mae": 1.621,
+        "rmse": 2.715,
+        "bias": 0.026
+      },
+      "forest": {
+        "mae": 1.599,
+        "rmse": 2.666,
+        "bias": 0.048
+      }
+    }
+  },
+  {
+    "season": "2021-22",
+    "first": 31,
+    "last": 38,
+    "sample": 4101,
+    "recorded": 5686,
+    "position": true,
+    "expected": false,
+    "models": {
+      "mean": {
+        "mae": 1.733,
+        "rmse": 2.826,
+        "bias": -0.095
+      },
+      "form": {
+        "mae": 1.741,
+        "rmse": 2.944,
+        "bias": 0.072
+      },
+      "forest": {
+        "mae": 1.719,
+        "rmse": 2.912,
+        "bias": 0.102
+      }
+    }
+  },
+  {
+    "season": "2022-23",
+    "first": 31,
+    "last": 38,
+    "sample": 4220,
+    "recorded": 5974,
+    "position": true,
+    "expected": false,
+    "models": {
+      "mean": {
+        "mae": 1.6,
+        "rmse": 2.581,
+        "bias": 0.06
+      },
+      "form": {
+        "mae": 1.562,
+        "rmse": 2.643,
+        "bias": 0.061
+      },
+      "forest": {
+        "mae": 1.555,
+        "rmse": 2.643,
+        "bias": 0.098
+      }
+    },
+    "matched": 416,
+    "paired": 177
+  },
+  {
+    "season": "2023-24",
+    "first": 31,
+    "last": 38,
+    "sample": 4421,
+    "recorded": 6800,
+    "position": true,
+    "expected": true,
+    "models": {
+      "mean": {
+        "mae": 1.545,
+        "rmse": 2.658,
+        "bias": -0.114
+      },
+      "form": {
+        "mae": 1.485,
+        "rmse": 2.671,
+        "bias": -0.063
+      },
+      "forest": {
+        "mae": 1.561,
+        "rmse": 2.822,
+        "bias": 0.061
+      }
+    },
+    "matched": 612,
+    "paired": 245
+  },
+  {
     "season": "2024-25",
+    "first": 31,
+    "last": 38,
     "sample": 4308,
     "recorded": 6085,
+    "position": true,
+    "expected": true,
     "models": {
       "mean": {
         "mae": 1.481,
@@ -19,12 +235,18 @@
         "rmse": 2.451,
         "bias": 0.063
       }
-    }
+    },
+    "matched": 641,
+    "paired": 270
   },
   {
     "season": "2025-26",
+    "first": 31,
+    "last": 38,
     "sample": 3946,
     "recorded": 6252,
+    "position": true,
+    "expected": true,
     "models": {
       "mean": {
         "mae": 1.64,
@@ -41,6 +263,8 @@
         "rmse": 2.645,
         "bias": 0.113
       }
-    }
+    },
+    "matched": 632,
+    "paired": 262
   }
 ]
