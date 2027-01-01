@@ -29,20 +29,34 @@ against unchecked results. Only counts, dates and a release prefix reach the own
 
 ## Local evaluation
 
-Use Python 3.11 with ../flask-api/requirements-refresh.txt. Run python replay.py after
-the historical build. Compare CSV hashes and printed aggregates on two runs before
-copying the two JSON objects into the replaySummary.json array. Keep 2025-26 out of
-tuning. The last eight rounds of each season are expanding-window tests, so earlier
-test outcomes enter later fits. We require three hours between rounds as a proxy
-for completion. Official check times and historical revisions are unavailable.
+Use Python 3.11 with ../flask-api/requirements-refresh.txt. Run from research after the historical build with the same dependencies as the tests.
 
-This reuses production shifted features, encoders, recency weights and forest settings.
-Fit all eligible earlier rows, with doubles summed, team, position and value lagged,
-no current transfers or ownership and constant availability. Score observed players
-with five prior rounds and prior minutes. No serving overrides or archived xP.
-Run python sides.py for local fixture sides. Only retain summed player xG on rows
-with complete fields and exactly 990 team minutes. This conservative screen drops
-most matches including ordinary substitutions. Never use as an official team feed.
+    python sides.py
+    python walk.py > ~/FPL-Research/run1.jsonl
+    python walk.py > ~/FPL-Research/run2.jsonl
+    python summarize.py ~/FPL-Research/run{1,2}.jsonl > ~/FPL-Research/replaySummary.json
+
+Review the aggregate before copying replaySummary.json to frontend/src/components/hosted.
+The report requires identical hashes and results for all seasons. replay.py retains the
+original two-season run. Keep 2025-26 out of tuning. Score the last eight observed rounds
+(GW40–47 in 2019-20). Each refit uses only earlier rounds including previous test results.
+Three hours between rounds is a completion proxy. Historical correction and official check
+times are unknown. This is a retrospective observed-player cohort, not a deadline roster.
+
+Use production shifted features, encoders, recency weights and forest settings on eligible
+earlier rows. Sum doubles and lag club, position and value. No current transfers or ownership,
+serving overrides or archived xP. Availability is constant. Score players with five prior
+rounds and prior minutes. Before 2020-21 use a constant unknown position and reconstruct
+season-local clubs from opponents before lagging. Freeze expected-stat columns at zero
+through 2022-23 because they are absent or partially populated. Compare methods within a
+season. Feature coverage and scoring rules vary across seasons.
+
+For 2022-23 onward audit each team separately. Sum player xG, exclude managers and require
+11 starts. Compare with at least two unanimous full-match opponents’ xGC. Allow 0.005 per
+positive player value plus 0.005 for the opposing total, capped at 0.03. Exclude missing,
+disputed or discrepant values. Exact 990 minutes is unreliable with substitutions.
+Early 2022-23 has 272 sides with zero starts and zero xG. The two statistics share a source,
+so agreement checks internal consistency only. Keep team totals out of training.
 
 After the deadline, use a trusted read-only export of a single private.forecast_snapshot
 row as JSON. Run python score.py /private/path/to/row.json locally after official checks.
