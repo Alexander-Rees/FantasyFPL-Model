@@ -64,3 +64,58 @@ Use encrypted storage for the input and results. The command keeps versioned JSO
 inputs under ~/FPL-Research/results with local owner permissions. It checks release timing,
 fixture sides and player codes, pairs numeric estimates and uses official round totals
 once even in doubles. Missing results or rescheduled fixtures require manual review.
+
+## Dated 2023–24 development pilot
+
+Use a separate Python 3.11 environment with requirements-panel.txt (on macOS
+LightGBM needs libomp). Build the archive above first. From research run
+
+    python fetch_panel.py
+    python -m unittest -q
+    python panel.py ~/FPL-Research/pilot-a
+    python panel.py ~/FPL-Research/pilot-b
+    for w in 28 29 30; do cmp ~/FPL-Research/pilot-{a,b}/$w.csv || exit 1; done
+
+Only the pinned Vaastav revisions dated February 14 and 22 and March 7, 15
+and 20 UTC are used for roster, availability, markets and fixtures. These
+precede GW25, 26, 28, 29 and 30 respectively. They can be stale. Missing
+next-round chance defaults to 100%. Never use ep_this, ep_next or xP.
+Prior completed player stats are from the audited season archive and may
+include later corrections. A revision date does not prove original provider
+publication time. This is retrospective development evidence only.
+
+Require five observed prior rounds and some minutes, include subsequent zeros
+and infer blanks from dated slates. Refuse mismatched fixture sets. Train on
+25 and 26, then add each scored week before the next refit. GW27 contributes
+past stats only. No random split, tuning or promotion. Keep 2024–25 for a
+locked comparison and 2025–26 outside development. Phase 5A already examined
+late-season aggregates, so reserve genuinely unseen future rounds separately.
+
+* Weighted uses a three-fixture half-life, nine prior minutes worth 0.25
+  points and projected exposure. Minutes, start and 60-minute frequencies
+  are separate shared estimates. Report weekly minutes and single-fixture
+  start Brier score. No historical external minutes are assumed.
+* Statistical sums per-fixture contributions under 2023–24 scoring only.
+  Two matches of shrinkage for event rates, equal actual and expected attack
+  weights, five matches of shrinkage towards 1.5 goals for club rates.
+  Compare venue alone, a linear FDR adjustment and past goals with venue.
+  Team xG is excluded. Poisson clean sheets assume full exposure for 60+
+  players. Concessions and saves approximate exposure conditional on playing.
+  Check mean squared Pearson residual against one and clean frequency against
+  observations. Small samples and correlated sides limit interpretation.
+* Core uses the production forest settings and shifted feature list on this
+  short panel. Forest and boost share additional dated features. Production
+  training defaults availability and market fields, while serving can use
+  live values and overrides. Keep dated inputs separate and omit overrides.
+  Remove each named group from LightGBM independently. Minutes removal
+  retains cumulative history, fixture removal retains venue and match count.
+  Timings give fit seconds, predict seconds and cumulative process peak RSS
+  (bytes on macOS, KiB on Linux), not isolated model allocations.
+
+Each week maximize prior points per game for a shared £100m squad of 15
+with position quotas and three per club. Enumerate legal formations by
+forecast, grade raw XI and captain separately and measure bench loss against
+the best legal XI in that squad. No autosubs, transfers or chips. Top ten
+is unrestricted. Price groups are £2 bins indexed from zero, prediction
+bands are floored points. Bias is predicted minus actual. Keep CSVs and
+JSON reports private. Never publish row-level data or promote a pilot winner.
