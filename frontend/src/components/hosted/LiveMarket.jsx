@@ -1,3 +1,4 @@
+import Performance from './Performance';
 import { MinutesStamp, Opponent, PlayerMinutes } from './FixtureOutlook';
 import React, { useEffect, useState } from 'react';
 import { apiOrigin } from '../../hostedClient';
@@ -64,7 +65,7 @@ export function MarketView({ snapshot: { market, fixtures, minutes } }) {
   </>;
 }
 
-export default function LiveMarket({ token }) {
+export default function LiveMarket({ token, performance = false }) {
   const [open, setOpen] = useState(false);
   const [snapshot, setSnapshot] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -83,8 +84,8 @@ export default function LiveMarket({ token }) {
     return () => { active = false; clearTimeout(timeout); controller.abort(); };
   }, [open, token]);
   return <details className="live-market" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Live prices and fixtures</summary>
+    <summary>{performance ? 'Forecast performance' : 'Live prices and fixtures'}</summary>
     {failed && <p>Refresh unavailable. Reopen to retry.</p>}
-    {snapshot ? <MarketView snapshot={snapshot} /> : !failed && open && <p>Loading market…</p>}
+    {performance ? open && <Performance feed={snapshot?.performance} loading={open && !failed && !snapshot} /> : snapshot ? <MarketView snapshot={snapshot} /> : !failed && open && <p>Loading market…</p>}
   </details>;
 }

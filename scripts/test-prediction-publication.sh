@@ -18,6 +18,7 @@ sql -1 < infra/hosted/V17__gw19_player_approvals.sql
 sql -1 < infra/hosted/V18__live_market.sql
 sql -1 < infra/hosted/V19__live_affordability.sql
 sql -1 < infra/hosted/V20__fixture_minutes.sql
+sql -1 < infra/hosted/V21__forecast_evidence.sql
 sql <<'SQL'
 CREATE ROLE fixture_writer LOGIN PASSWORD 'fpl-ci-password' IN ROLE fpl_prediction_writer;
 CREATE ROLE market_test LOGIN PASSWORD 'fpl-ci-password' IN ROLE fpl_market_writer;

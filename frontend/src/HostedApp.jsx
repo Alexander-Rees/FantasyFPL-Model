@@ -106,6 +106,7 @@ function Team({ token }) {
     </div>
     <section className="tab-content" hidden={tab !== 'myTeam'}>
       <LiveMarket token={token} />
+      <LiveMarket token={token} performance />
       <Squad token={token} onLoaded={loaded} onOptimize={() => { setTab('optimized'); setStart(count => count + 1); }} />
       <p>{enabled ? 'AI advice is' : 'Optimization and AI advice are'} not available in this hosted release.</p>
     </section>

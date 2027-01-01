@@ -40,3 +40,15 @@ test('shows attributed double projections, zero, rating explanations and a tempo
   rerender(<MarketView snapshot={{ market, fixtures, minutes: { ...minutes, status: 'stale' } }} />);
   expect(screen.getByText(/82.0 \(stale\)/)).toBeTruthy();
 });
+
+test('separates live coverage from reconstructed season results', () => {
+  const Performance = require('./components/hosted/Performance').default;
+  const { rerender } = render(<Performance />);
+  expect(screen.getByText(/No snapshot confirmed/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Season'), { target: { value: '2016-17' } });
+  rerender(<Performance feed={{ week: 19, checked: '2027-01-01', deadline: '2027-01-02',
+    forecastCount: 695, officialCount: 690 }} />);
+  expect(screen.getByText(/695 model forecasts/)).toBeTruthy();
+  expect(screen.getByLabelText('Season').value).toBe('2016-17');
+  expect(screen.getByText(/Live accuracy is pending/)).toBeTruthy();
+});

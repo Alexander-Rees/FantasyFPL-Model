@@ -21,3 +21,9 @@
 .rating-detail { width: 10rem; line-height: 1.5; font-weight: normal; }
 .scenario-minutes input { width: 5rem; margin: 0 .4rem; }
 .minutes-stamp, .scenario-minutes { border-left: 3px solid #17896c; padding: .4rem .8rem; }
+.performance { padding: .8rem; border: 1px solid #80808050; border-radius: .75rem; line-height: 1.5; }
+.performance h3 { margin: .4rem 0; }
+.performance select { padding: .5rem; border-radius: .4rem; }
+.performance table { width: 100%; max-width: 34rem; font-variant-numeric: tabular-nums; }
+.live-market .performance :is(th,td) { min-width: 0; padding: .5rem .15rem; text-align: right; }
+.performance tr > th:first-child { text-align: left; }

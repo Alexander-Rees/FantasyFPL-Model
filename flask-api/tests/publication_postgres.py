@@ -105,6 +105,23 @@ def test_transaction():
             restore(recovery, one["release"])
         assert snapshot(c) == initial
         one = publish(writer, first, approved_baseline=baseline)
+        with closing(connect("market_test")) as market:
+            stamp = scalar(c, "SELECT clock_timestamp()")
+            ids = scalar(c, "SELECT array_agg(fpl_id) FROM public.player WHERE season=%s", (SEASON,))
+            facts = Json(dict(roster={str(k): dict(ep=0) for k in ids}))
+            with market:
+                mc = market.cursor()
+                mc.execute("INSERT INTO private.live_feed VALUES (%s,'fixtures',%s,%s,%s)",
+                           (SEASON, stamp, stamp, Json(dict(deadlines=[one["deadline"]]*18))))
+                query = "SELECT private.capture_forecast(%s,%s,%s,%s)"
+                args = (stamp, 18, one["deadline"], facts)
+                assert not scalar(mc, query, (stamp, 17, one["deadline"], facts))
+                assert scalar(mc, query, args)
+                assert not scalar(mc, query, args)
+            assert scalar(c, "SELECT payload->'officialCount' FROM private.live_feed WHERE kind='performance'") == len(ids)
+            with pytest.raises(psycopg2.errors.InsufficientPrivilege):
+                market.cursor().execute("SELECT * FROM private.forecast_snapshot")
+            c.execute("DELETE FROM private.live_feed")
         before = snapshot(c)
         c.execute("""CREATE OR REPLACE FUNCTION abort_write() RETURNS trigger LANGUAGE plpgsql AS $$
                      BEGIN RAISE EXCEPTION 'injected'; END $$""")
