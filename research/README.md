@@ -124,3 +124,29 @@ The initial local LightGBM experiment is suspended under
 The runnable comparator is scikit-learn HistGradientBoostingRegressor with
 early stopping disabled. Keep its reports distinct from LightGBM. Revisit
 LightGBM only after a patched release passes dependency review.
+
+## Locked 2024–25 evaluation
+
+Use the panel environment and audited archive above, then run
+
+    python holdout.py --fetch
+    python holdout.py ~/FPL-Research/locked-a
+    python holdout.py ~/FPL-Research/locked-b
+    for f in players sides; do cmp ~/FPL-Research/locked-{a,b}/$f.csv || exit 1; done
+
+Freeze all estimators after GW7–14 and 16–22. Exclude GW15 because a dated
+fixture was postponed, GW23 because no suitable snapshot was found and GW24
+because a club change broke player-fixture agreement. Score GW25–30 together.
+Previous weeks update rolling features only, never the fitted parameters.
+Exclude managers. Goalkeepers receive ten points per goal under this season's
+rules. Keep 2025–26 untouched. Do not select settings on the six test rounds.
+
+Use one training observation per club-fixture. Fit an intercept and nonnegative
+slope on logit Poisson clean probability by summed binary log loss plus
+5 times squared distance from (0,1). Only change the clean-sheet component,
+summing probabilities over scheduled fixtures before applying player-specific
+60-minute probability, availability and position points. Compare paired Brier
+score (primary), log loss, decile reliability and downstream points MAE against
+the unmodified model. Use the same squad, decisions and exclusions throughout.
+This retrospective test uses final corrected prior stats. Small weekly samples
+and dependence within matches limit inference. Keep reports private.
