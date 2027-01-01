@@ -67,8 +67,7 @@ once even in doubles. Missing results or rescheduled fixtures require manual rev
 
 ## Dated 2023–24 development pilot
 
-Use a separate Python 3.11 environment with requirements-panel.txt (on macOS
-LightGBM needs libomp). Build the archive above first. From research run
+Use a separate Python 3.11 environment with requirements-panel.txt. Build the archive above first. From research run
 
     python fetch_panel.py
     python -m unittest -q
@@ -104,10 +103,10 @@ late-season aggregates, so reserve genuinely unseen future rounds separately.
   Check mean squared Pearson residual against one and clean frequency against
   observations. Small samples and correlated sides limit interpretation.
 * Core uses the production forest settings and shifted feature list on this
-  short panel. Forest and boost share additional dated features. Production
+  short panel. Forest and histogram share additional dated features. Production
   training defaults availability and market fields, while serving can use
   live values and overrides. Keep dated inputs separate and omit overrides.
-  Remove each named group from LightGBM independently. Minutes removal
+  Remove each named group from histogram boosting independently. Minutes removal
   retains cumulative history, fixture removal retains venue and match count.
   Timings give fit seconds, predict seconds and cumulative process peak RSS
   (bytes on macOS, KiB on Linux), not isolated model allocations.
@@ -119,3 +118,9 @@ the best legal XI in that squad. No autosubs, transfers or chips. Top ten
 is unrestricted. Price groups are £2 bins indexed from zero, prediction
 bands are floored points. Bias is predicted minus actual. Keep CSVs and
 JSON reports private. Never publish row-level data or promote a pilot winner.
+
+The initial local LightGBM experiment is suspended under
+[GHSA-fhjh-xqqj-cjf5](https://github.com/advisories/GHSA-fhjh-xqqj-cjf5).
+The runnable comparator is scikit-learn HistGradientBoostingRegressor with
+early stopping disabled. Keep its reports distinct from LightGBM. Revisit
+LightGBM only after a patched release passes dependency review.

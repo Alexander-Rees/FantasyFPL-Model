@@ -12,8 +12,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from lightgbm import LGBMRegressor
 from scipy.stats import poisson
+from sklearn.ensemble import HistGradientBoostingRegressor
 
 from fetch_panel import FILES, HASHES, REVISIONS, ROOT
 from replay import (
@@ -234,17 +234,12 @@ def fit(train, test):
     ):
         raise ValueError("Invalid training panel")
     timings = {}
-    for key in ["forest", "core", "boost", *GROUPS]:
+    for key in ["forest", "core", "histogram", *GROUPS]:
         model = (
             RandomForestRegressor(n_estimators=100, random_state=42, n_jobs=4)
             if key in ("forest", "core")
-            else LGBMRegressor(
-                n_estimators=100,
-                random_state=42,
-                n_jobs=4,
-                deterministic=True,
-                force_col_wise=True,
-                verbosity=-1,
+            else HistGradientBoostingRegressor(
+                max_iter=100, random_state=42, early_stopping=False
             )
         )
         cols = (

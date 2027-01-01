@@ -1,3 +1,2 @@
 -r ../flask-api/requirements-refresh.txt
 duckdb==2.0.1
-lightgbm==4.6.0
