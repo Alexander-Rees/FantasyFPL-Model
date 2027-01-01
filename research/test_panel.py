@@ -67,6 +67,9 @@ class PanelTests(unittest.TestCase):
             }
         )
         self.assertEqual(components(x).sum(axis=1).tolist(), [12, 12, 8, 6])
+        self.assertEqual(
+            components(x, keeper_goals=10).sum(axis=1).tolist(), [16, 12, 8, 6]
+        )
         x["fitness"] = 0
         self.assertEqual(components(x).abs().sum().sum(), 0)
 

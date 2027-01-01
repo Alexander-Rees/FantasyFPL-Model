@@ -97,7 +97,7 @@ def schedule(f, week, mode):
     return pd.DataFrame(rows)
 
 
-def components(x):
+def components(x, keeper_goals=6):
     # Per-fixture, conditional exposure approximated by mean minutes when playing.
     play = x.play * x.fitness
     sixty = x.sixty * x.fitness
@@ -112,7 +112,7 @@ def components(x):
     return pd.DataFrame(
         {
             "appearance": play + sixty,
-            "goals": x.position.map(GOALS)
+            "goals": x.position.map({**GOALS, "GK": keeper_goals})
             * factor
             * x.attack
             * (x.expected_goals + x.goals_scored)
@@ -132,10 +132,10 @@ def components(x):
     )
 
 
-def build(raw, week, folder, mode="dynamic"):
+def build(raw, week, folder, mode="dynamic", *, hashes=HASHES, keeper_goals=6):
     if (
         hashlib.sha256(b"".join((folder / n).read_bytes() for n in FILES)).hexdigest()
-        != HASHES[week]
+        != hashes[week]
     ):
         raise ValueError("Snapshot changed")
     players = pd.read_csv(folder / "players_raw.csv").set_index("id")
@@ -187,7 +187,7 @@ def build(raw, week, folder, mode="dynamic"):
         (weighted.total_points + 0.25) / (weighted.minutes + 9) * x.xm * x.fitness
     )
     per = x.reset_index().merge(slate, on="club").set_index("fpl_id")
-    parts = components(per).add_prefix("xp_").groupby(level=0).sum()
+    parts = components(per, keeper_goals).add_prefix("xp_").groupby(level=0).sum()
     x = x.join(parts).fillna(dict.fromkeys(parts.columns, 0))
     x["stat"] = x[parts.columns].sum(axis=1)
     x["games"] = x.club.map(slate.club.value_counts()).fillna(0)
@@ -199,16 +199,16 @@ def build(raw, week, folder, mode="dynamic"):
     return x, slate
 
 
-def archive():
+def archive(season=SEASON):
     root = ROOT.parent
-    raw = source(root, f"data/{SEASON}/gws/merged_gw.csv", False)
+    raw = source(root, f"data/{season}/gws/merged_gw.csv", False)
     digest = hashlib.sha256(raw).hexdigest()
     if (
         digest
-        != json.loads((root / "processed/audit.json").read_text())[SEASON]["sha256"]
+        != json.loads((root / "processed/audit.json").read_text())[season]["sha256"]
     ):
         raise ValueError("Archive changed")
-    normalize(SEASON, raw)
+    normalize(season, raw)
     return pd.read_csv(io.BytesIO(raw)).drop_duplicates(["fixture", "element"]), digest
 
 
