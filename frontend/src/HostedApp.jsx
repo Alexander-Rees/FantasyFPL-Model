@@ -2,7 +2,7 @@ import './hosted.css';
 import LiveMarket from './components/hosted/LiveMarket';
 import React, { useCallback, useEffect, useState, useRef } from 'react';
 import { auth, apiOrigin } from './hostedClient';
-import { BrowserRouter, Routes, Route, Navigate, Link, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import NewsUnavailable from './components/hosted/NewsUnavailable';
 import RAGChatUnavailable from './components/hosted/RAGChatUnavailable';
 import Login from './components/Login';
@@ -89,9 +89,12 @@ export function Squad({ token, onLoaded, onOptimize }) {
 
 }
 
-// Both tabs stay mounted, so a running optimization survives switching between them.
+// Tabs stay mounted, so a running optimization survives switching between them.
 function Team({ token }) {
-  const [tab, setTab] = useState('myTeam');
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view');
+  const tab = ['optimal', 'optimized'].includes(view) ? view : 'myTeam';
+  const setTab = value => setParams(value === 'myTeam' ? {} : { view: value });
   const [optimization, setOptimization] = useState({ enabled: false, squadVersion: 0 });
   const [start, setStart] = useState(0);
   const { enabled, squadVersion } = optimization;
@@ -101,17 +104,18 @@ function Team({ token }) {
   return <div className="team-content"><div className="tabs-container">
     <div className="tabs">
       <button className={tabClass('myTeam')} onClick={() => setTab('myTeam')}>My Team</button>
+      <button className={tabClass('optimal')} disabled={!enabled} onClick={() => setTab('optimal')}>Optimal Team</button>
       <button className={tabClass('optimized')} disabled={!enabled} onClick={() => setTab('optimized')}>
         Optimized Predictions{!enabled && ' · Unavailable'}</button>
     </div>
-    <section className="tab-content" hidden={tab !== 'myTeam'}>
+    <section className="tab-content" hidden={enabled && tab !== 'myTeam'}>
       <LiveMarket token={token} />
       <LiveMarket token={token} performance />
       <Squad token={token} onLoaded={loaded} onOptimize={() => { setTab('optimized'); setStart(count => count + 1); }} />
       <p>{enabled ? 'AI advice is' : 'Optimization and AI advice are'} not available in this hosted release.</p>
     </section>
-    {enabled && <section className="tab-content" hidden={tab !== 'optimized'}>
-      <HostedOptimizer token={token} squadVersion={squadVersion} start={start} />
+    {enabled && <section className="tab-content" hidden={tab === 'myTeam'}>
+      <HostedOptimizer token={token} squadVersion={squadVersion} start={start} optimal={tab === 'optimal'} />
     </section>}
   </div></div>;
 }

@@ -377,3 +377,63 @@ test('rechecks listed-price affordability without submitting or rewriting the sn
   await flush(7200000);
   expect(screen.getByText(/Prices are missing or stale/)).toBeTruthy();
 });
+
+function optimalJob() {
+  const built = finished({ gameweek: 20, request: { mode: 'NEW_SQUAD', formation: 'AUTO', budgetTenths: 1000 } });
+  built.result.mode = 'NEW_SQUAD';
+  built.result.transfers = [];
+  built.result.startingXi[0].position = 'GK';
+  return built;
+}
+
+test('direct Optimal Team opens a fresh £100m solve, switches view and reuses the result', async () => {
+  history.replaceState(null, '', '/team?view=optimal');
+  auth.onAuthStateChange.mockImplementationOnce(callback => {
+    callback('INITIAL_SESSION', owner);
+    return { data: { subscription: { unsubscribe: jest.fn() } } };
+  });
+  handlers['GET optimizations'] = () => reply(200, { ...context, gameweek: 20 });
+  handlers['GET optimizations/job-1'] = () => reply(200, optimalJob());
+  render(<Provider store={store}><HostedRoutes /></Provider>);
+  await flush();
+  expect(calls('POST optimizations')).toHaveLength(1);
+  expect(JSON.parse(calls('POST optimizations')[0][1].body)).toEqual({
+    mode: 'NEW_SQUAD', formation: 'AUTO', budgetTenths: 1000,
+    squadRevision: 4, season: '2030', gameweek: 20, predictionVersion: 'model-1',
+  });
+  await flush(1000);
+  const pitch = within(screen.getByRole('region', { name: 'Optimal squad' }));
+  expect(pitch.getByText('44.0')).toBeVisible();
+  expect(pitch.getByText('C')).toBeVisible();
+  expect(pitch.getByText('VC')).toBeVisible();
+  fireEvent.click(pitch.getByText('Player 2'));
+  expect(pitch.getByText(/Player 2 · Fixture FC · £5.2m/)).toBeVisible();
+  fireEvent.click(pitch.getByText('Show list'));
+  expect(pitch.getAllByRole('row')).toHaveLength(16);
+  fireEvent.click(screen.getByText('My Team'));
+  fireEvent.click(screen.getByRole('button', { name: 'Optimal Team' }));
+  expect(calls('POST optimizations')).toHaveLength(1);
+  expect(calls('POST squad')).toHaveLength(0);
+});
+
+test('Optimal Team reopens a matching job but rejects a fixed formation', async () => {
+  const latest = optimalJob();
+  handlers['GET optimizations'] = () => reply(200, { ...context, gameweek: 20, latestJob: latest });
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Optimal Team' }));
+  expect(screen.getByText('Show list')).toBeVisible();
+  expect(calls('POST optimizations')).toHaveLength(0);
+  latest.request.formation = '4-4-2';
+  await reloadSquad();
+  fireEvent.click(screen.getByRole('button', { name: 'Optimal Team' }));
+  await flush();
+  expect(calls('POST optimizations')).toHaveLength(1);
+  expect(screen.queryByText('Show list')).toBeNull();
+});
+
+test('unconfirmed gameweek never triggers an Optimal Team solve', async () => {
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Optimal Team' }));
+  expect(screen.getByText(/Waiting for a forecast/)).toBeVisible();
+  expect(calls('POST optimizations')).toHaveLength(0);
+});

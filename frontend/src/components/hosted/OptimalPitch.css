@@ -1,0 +1,24 @@
+.ot { max-width: 760px; margin: 1rem auto; color: #172f39; text-align: left; }
+.ot-score, .ot-controls, .ot-row { display: flex; align-items: center; justify-content: space-between; gap: .4rem; }
+.ot-score { flex-wrap: wrap; padding: 1rem; background: #102b38; color: white; border-radius: .85rem; }
+.ot-score strong { display: block; font-size: clamp(1rem, 3vw, 1.55rem); }
+.ot-score div:first-child strong { color: #78f3bf; }
+.ot-controls { margin: 1rem 0 .6rem; }
+.ot-controls button { border-radius: 2rem; background: #edebff; color: #433889; padding: .6rem 1rem; border: 0; cursor: pointer; }
+.ot-field { padding: .8rem .35rem; border-radius: 1rem 1rem 0 0;
+  background: radial-gradient(circle at center, transparent 0 45px, #ffffff55 46px 47px, transparent 48px),
+   linear-gradient(transparent 49.8%, #ffffff55 50%, transparent 50.2%),
+   repeating-linear-gradient(#076550 0 48px,#086d56 48px 96px); }
+.ot-row { justify-content: center; gap: clamp(3px,1vw,12px); padding: .5rem 0; }
+.ot-row button { min-width: 0; flex: 0 1 116px; padding: .3rem 0 0; background: white; color: #102b38;
+  border: none; border-radius: .5rem; overflow: hidden; box-shadow: 0 3px 6px #002c2233; cursor: pointer; }
+.ot-row button[aria-pressed=true], .ot-row button:focus-visible { outline: 3px solid #ffc95e; }
+.ot-row span { font-size: .68rem; font-weight: 700; }
+.ot-row b { padding: .13rem .2rem; border-radius: .3rem; background: #ffd35a; }
+.ot-row strong { display:block; font-size: clamp(.67rem,1.8vw,.94rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: .25rem .15rem; }
+.ot-row small { display:block; background:#142a40; color:#91ffd4; font-weight:700; padding:.32rem 0; font-size: clamp(.62rem,1.6vw,.83rem); }
+.ot-bench { background:#e9eff3; padding:.65rem; border-radius: 0 0 1rem 1rem; text-align:center; }
+.ot-list { overflow-x:auto; }
+.ot-list table { width:100%; border-collapse:collapse; }
+.ot-list th, .ot-list td { padding:.65rem .3rem; border-bottom:1px solid #d5dfe6; }
+.ot p { line-height:1.55; }

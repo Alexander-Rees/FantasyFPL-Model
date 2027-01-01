@@ -1,3 +1,4 @@
+import OptimalPitch from './OptimalPitch';
 import Affordability from './Affordability';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiOrigin } from '../../hostedClient';
@@ -127,7 +128,7 @@ function Result({ job, outdated, live, reload, busy }) {
 }
 
 // Mounted per signed-in user, so signing out or switching account drops all of this and stops polling.
-export default function HostedOptimizer({ token, squadVersion, start }) {
+export default function HostedOptimizer({ token, squadVersion, start, optimal }) {
   const screen = useRef(null);
   const latestToken = useRef(token);
   latestToken.current = token;
@@ -232,10 +233,10 @@ export default function HostedOptimizer({ token, squadVersion, start }) {
 
   const busy = loading || submitting || (unfinished(job) && !paused);
 
-  async function submit() {
+  async function submit(benchmark = optimal) {
     if (busy || !context || !settings) return;
     const tenths = text => /^\d{1,3}(\.\d)?$/.test(text.trim()) ? Math.round(parseFloat(text) * 10) : null;
-    const { mode, formation } = settings;
+    const { mode, formation } = benchmark ? { mode: 'NEW_SQUAD', formation: 'AUTO' } : settings;
     const body = { mode, formation, season: context.season, gameweek: context.gameweek,
       predictionVersion: context.predictionVersion, squadRevision: context.squadRevision };
     if (mode === 'TRANSFERS') {
@@ -245,7 +246,7 @@ export default function HostedOptimizer({ token, squadVersion, start }) {
       if (body.bankTenths === null || body.bankTenths > 2000) return setError('Enter your bank balance, for example 1.5.');
     }
     if (mode === 'NEW_SQUAD') {
-      body.budgetTenths = tenths(settings.budget);
+      body.budgetTenths = benchmark ? 1000 : tenths(settings.budget);
       if (!body.budgetTenths || body.budgetTenths > 2000) return setError('Enter a budget, for example 100.0.');
     }
     const payload = JSON.stringify(body);
@@ -306,6 +307,20 @@ export default function HostedOptimizer({ token, squadVersion, start }) {
     }
   }, [start, ready]);
 
+  // Never reuse a custom formation or an optimization from a different release.
+  const matches = job?.status === 'completed' && job.result.mode === 'NEW_SQUAD' &&
+    job.request?.formation === 'AUTO' && !job.request.lockedPlayerIds?.length &&
+    !job.request.excludedPlayerIds?.length && job.result.budget?.limitTenths === 1000 &&
+    job.season === context?.season && job.gameweek === context?.gameweek &&
+    job.squadRevision === context?.squadRevision && job.predictionVersion === context?.predictionVersion;
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!optimal) { opened.current = false; return; }
+    if (!ready || busy || unfinished(job) || opened.current || error || !context.predictionVersion || !context.gameweek) return;
+    opened.current = true;
+    if (!matches) submitRef.current(true);
+  }, [optimal, ready, busy, job, matches, error, context]);
+
   function reload() {
     setError('');
     load(screen.current.signal);
@@ -326,6 +341,13 @@ export default function HostedOptimizer({ token, squadVersion, start }) {
     (job.status === 'queued' ? 'Queued for optimization…' : 'Calculating your lineup…'));
   return <>
     <div className="optimization-settings">
+      {optimal ? <>
+        <h3>Optimal Team</h3>
+        <p>Random Forest · £100m squad · Best formation</p>
+        <p>Built from scratch using published prices. Your saved squad stays unchanged.</p>
+        {context.predictionVersion && !context.gameweek && <p>Waiting for a forecast with a confirmed gameweek.</p>}
+        {unfinished(job) && <button className="optimize-btn cancel-btn" onClick={cancel}>Cancel</button>}
+      </> : <>
       <h3>Optimization Settings</h3>
       <form onSubmit={event => { event.preventDefault(); submit(); }} noValidate>
         <div className="settings-grid">
@@ -353,7 +375,7 @@ export default function HostedOptimizer({ token, squadVersion, start }) {
         <button className="optimize-btn" disabled={busy}>{loading ? 'Loading...' : busy ? 'Optimizing...' : 'Optimize Team'}</button>
         {unfinished(job) && !submitting && <button type="button" className="optimize-btn cancel-btn" onClick={cancel}
           disabled={notice === 'Cancelling…'}>Cancel</button>}
-      </form>
+      </form></>}
       {context.predictionVersion ? <Freshness key={context.predictionVersion} current season={context.season} version={context.predictionVersion}
         gameweek={context.gameweek} publishedAt={context.publishedAt} deadline={context.forecastDeadline} />
         : <p>No complete set of predictions is available yet.</p>}
@@ -363,9 +385,11 @@ export default function HostedOptimizer({ token, squadVersion, start }) {
       so you can check again or come back later.</p>
       <button className="optimize-btn" onClick={() => follow(job.jobId)}>Check again</button></div>}
     {error && <div role="alert" className="optimization-error">{error}{' '}
-      {attempt.current && <button className="optimize-btn" onClick={submit}>Retry</button>}</div>}
+      {optimal && !attempt.current && <button className="optimize-btn" onClick={reload}>Reload forecast</button>}
+      {attempt.current && <button className="optimize-btn" onClick={() => submit()}>Retry</button>}</div>}
     {failed && !error && <div role="alert" className="optimization-error">{job.message || 'Optimization failed.'}{' '}
-      <button className="optimize-btn" onClick={submit}>Try again</button></div>}
-    {job?.status === 'completed' && <Result job={job} outdated={outdated} live={context.livePrices} reload={reload} busy={busy} />}
+      <button className="optimize-btn" onClick={() => submit()}>Try again</button></div>}
+    {optimal && matches && <OptimalPitch key={job.jobId} result={job.result} live={context.livePrices} busy={busy} reload={reload} />}
+    {!optimal && job?.status === 'completed' && <Result job={job} outdated={outdated} live={context.livePrices} reload={reload} busy={busy} />}
   </>;
 }

@@ -150,3 +150,36 @@ score (primary), log loss, decile reliability and downstream points MAE against
 the unmodified model. Use the same squad, decisions and exclusions throughout.
 This retrospective test uses final corrected prior stats. Small weekly samples
 and dependence within matches limit inference. Keep reports private.
+
+## GW20 private shadow capture
+
+Use the panel environment, an absolute FPL_CBC path to a working CBC binary
+and two fresh directories outside git. From research run
+
+    python shadow.py ~/FPL-Research/shadow/input-a ~/FPL-Research/shadow/results-a
+    python shadow.py ~/FPL-Research/shadow/input-a ~/FPL-Research/shadow/repeat-a
+
+An absent input directory fetches official bootstrap, fixtures and checked
+event summaries. Never overwrite an earlier observation. Compare players.csv,
+fixtures.csv and teams.json byte for byte. Only use complete outputs with a
+manifest generated before the deadline minus five minutes. Confirm gw=20,
+checked=19 and provisional=false before treating a run as the final GW20
+candidate. The tool has no production writes. Keep raw and derived rows private.
+
+These are prospective experimental variants. One fixture per player in checked
+history is required because the live endpoint reports combined round totals.
+Require five observed rounds and prior minutes. Unknown projections stay blank.
+Use roster eligibility and next-round chance, never official ep_next as an input.
+Provisional runs may include current news and prices but exclude unfinished
+round statistics. Mean minutes and start, cameo, absence and 60-minute chances
+are recency estimates with availability adjustment. They are individual
+marginals, without joint team rotation or automatic substitutions.
+
+The statistical model includes historical defensive contribution awards and
+ten-point goalkeeper goals. The clean-sheet variant uses the frozen 2024–25
+logit coefficients. The layered model allocates the opponent-adjusted goal
+line across covered players by exposure and attacking rates, assuming 75% of
+goals assisted. Penalty duties are implicit in xG. The histogram experiment
+uses only shifted current-season event statistics, so differs from the dated
+panel. All five teams use the hosted solver with a £100m limit, automatic
+formation and the same eligible pool. Reported points exclude bench weight.

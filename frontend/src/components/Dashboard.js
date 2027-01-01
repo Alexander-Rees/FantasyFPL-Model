@@ -36,6 +36,9 @@ const Dashboard = (props) => {
               <button className="cta-button primary" onClick={handleTeamView}>
                 Manage My Team
               </button>
+              {hosted && <button className="cta-button secondary" onClick={() => navigate('/team?view=optimal')}>
+                Optimal Team
+              </button>}
               <button className="cta-button secondary" onClick={() => navigate('/news')}>
                 FPL News
               </button>
