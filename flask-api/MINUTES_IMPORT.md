@@ -41,3 +41,22 @@ preserving earlier forecasts even for overlapping targets. No historical
 backdating is supported. The offline report flags data at least 24 hours old
 by publication time or, when unknown, capture time. This provisional threshold
 can be reviewed once a provider and update cadence are confirmed.
+
+## Hosted next-round minutes
+
+On a fixture check the public step also reads the upcoming gameweek's JSON once
+from [Sideline Quant](https://sidelinequant.com/data). Expected minutes are
+adapted from [Sideline Quant](https://sidelinequant.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
+rounded to two decimals and keyed by player and fixture. FPL fields are separate.
+No provider file, credential, or provider points enter the repository or artifacts.
+Private Flyway V20 adds a minutes feed alongside fixtures and keeps one compact
+successful pre-deadline observation per week. Use the existing protected market job
+and verify the minutes status separately even on a successful market poll.
+
+Require the published schema, licence, next week, deadline, player, side and
+fixture identities. Require at least 90% player-fixture coverage and publication
+within 24 hours. An older revision, bad response or unavailable feed retains
+the last valid values with a stale warning. No estimate is transferred to
+another fixture. The owner screen also marks an observation stale after six
+hours without a check. Scenario inputs are component state only. The live
+optimizer, forecasts and benchmark samples never use these overrides.

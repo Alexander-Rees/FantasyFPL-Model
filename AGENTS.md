@@ -71,3 +71,16 @@ Before staging or pushing, treat credential leakage as a hard stop. Real API key
 - `docs/CI_CD.md` — CI jobs, fail-closed rules, and the live **Protect main** ruleset
 - `README.md` — Testing section
 - `env.example` — placeholder env template (safe to commit)
+
+## Autonomous execution
+
+- Work autonomously until the assigned milestone is complete.
+- Continue through implementation, testing, PR creation, CI monitoring, merging, deployment and live verification.
+- Resolve failures independently and retry where appropriate.
+- Use existing credentials and infrastructure.
+- Maintain £0 hosting costs.
+- Create encrypted, restore-tested backups before migrations.
+- Never commit secrets or destroy production data.
+- Update private planning and release evidence.
+- Continue to the next planned milestone when possible.
+- Only interrupt me for genuine blockers, paid services, destructive operations or decisions requiring my input.
