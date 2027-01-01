@@ -1,0 +1,46 @@
+[
+  {
+    "season": "2024-25",
+    "sample": 4308,
+    "recorded": 6085,
+    "models": {
+      "mean": {
+        "mae": 1.481,
+        "rmse": 2.431,
+        "bias": -0.001
+      },
+      "form": {
+        "mae": 1.424,
+        "rmse": 2.483,
+        "bias": -0.007
+      },
+      "forest": {
+        "mae": 1.426,
+        "rmse": 2.451,
+        "bias": 0.063
+      }
+    }
+  },
+  {
+    "season": "2025-26",
+    "sample": 3946,
+    "recorded": 6252,
+    "models": {
+      "mean": {
+        "mae": 1.64,
+        "rmse": 2.555,
+        "bias": -0.01
+      },
+      "form": {
+        "mae": 1.63,
+        "rmse": 2.671,
+        "bias": 0.001
+      },
+      "forest": {
+        "mae": 1.62,
+        "rmse": 2.645,
+        "bias": 0.113
+      }
+    }
+  }
+]
