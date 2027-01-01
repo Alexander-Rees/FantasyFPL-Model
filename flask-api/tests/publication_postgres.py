@@ -282,3 +282,25 @@ def test_market_isolation():
         admin.rollback()
         with pytest.raises(psycopg2.errors.InsufficientPrivilege):
             writer.cursor().execute("select * from public.player")
+
+
+def test_deadline_minutes_archive():
+    # The market runner can supply current facts but cannot edit the archive.
+    with closing(connect("market_test")) as writer, closing(connect("postgres")) as admin:
+        cur = admin.cursor()
+        now = scalar(cur, "select clock_timestamp()")
+        payload = dict(status="ok", week=19, deadline=(now + timedelta(hours=2)).isoformat(),
+                       published=(now - timedelta(minutes=5)).isoformat(), values={"10": {"90": 72}})
+        with writer:
+            writer.cursor().execute("""INSERT INTO private.live_feed VALUES (%s,'minutes',%s,%s,%s)
+                ON CONFLICT (season,kind) DO UPDATE SET checked=excluded.checked,
+                changed=excluded.changed,payload=excluded.payload""", (SEASON, now, now, Json(payload)))
+        with writer:
+            for status, age in (("ok", 10), ("stale", 1), ("ok", 5)):
+                revision = dict(payload, status=status, published=(now-timedelta(minutes=age)).isoformat(),
+                                values={"10": {"90": 25}})
+                writer.cursor().execute("UPDATE private.live_feed SET payload=%s WHERE kind='minutes'",
+                                        (Json(revision),))
+        assert scalar(cur, "select payload from private.deadline_minutes where gameweek=19") == payload
+        with pytest.raises(psycopg2.errors.InsufficientPrivilege):
+            writer.cursor().execute("select * from private.deadline_minutes")
