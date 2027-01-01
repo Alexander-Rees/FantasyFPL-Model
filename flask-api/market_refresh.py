@@ -13,7 +13,7 @@ from psycopg2.extras import Json
 from gameweek_decision import fetch, require, utc
 from fixture_minutes import download, latest
 from fixture_ratings import ticker
-from live_market import CURRENT_SEASON, changes, fixtures, market
+from live_market import indicator, CURRENT_SEASON, changes, fixtures, market
 
 
 def publish(conn, observed, data, matches, projections=None):
@@ -54,6 +54,24 @@ def publish(conn, observed, data, matches, projections=None):
             print(kind, len(events), "transitions")
 
 
+def capture(conn, observed, data, matches):
+    upcoming = [e for e in data["events"] if e["is_next"]]
+    if len(upcoming) != 1:
+        return False
+    event = upcoming[0]
+    week = event["id"]
+    facts = dict(roster={str(p["id"]): dict(ep=indicator(p.get("ep_next")), team=p["team"],
+                  position=p["element_type"], code=p["code"], price=p["now_cost"], status=p["status"],
+                  chance=p["chance_of_playing_next_round"], ownership=p["selected_by_percent"],
+                  news=p["news"]) for p in data["elements"]},
+                 fixtures=[g for g in fixtures(data, matches)["games"] if g["week"] == week])
+    with conn, conn.cursor() as cur:
+        cur.execute("SET LOCAL statement_timeout = '10s'")
+        cur.execute("SELECT private.capture_forecast(%s,%s,%s,%s)",
+                    (observed, week, utc(event["deadline_time"]), Json(facts)))
+        return cur.fetchone()[0]
+
+
 def main(step):
     path = Path(os.environ["RUNNER_TEMP"]) / "poll.json"
     if step == "fetch":
@@ -73,6 +91,8 @@ def main(step):
                                      user=os.environ["INGEST_USER"], password=os.environ["INGEST_PASSWORD"],
                                      sslmode="verify-full", sslrootcert=str(ca), connect_timeout=10)) as conn:
             publish(conn, observed, data, matches, projections)
+            if matches is not None:
+                print("Forecast snapshot", "saved" if capture(conn, observed, data, matches) else "ineligible")
     print("Committed", stamp, "players", len(data["elements"]), "fixtures", len(matches or []))
 
 

@@ -1,0 +1,196 @@
+{
+  "method": "round-means-v1",
+  "revision": "7ca01d3821a68ced454cd1f2195be40ed697629b",
+  "seasons": [
+    {
+      "fixtures": 380,
+      "models": {
+        "last_five": {
+          "bias": -0.017,
+          "mae": 1.232,
+          "rmse": 2.311
+        },
+        "season_mean": {
+          "bias": -0.012,
+          "mae": 1.271,
+          "rmse": 2.271
+        }
+      },
+      "rows": 23679,
+      "sample": 19749,
+      "season": "2016-17",
+      "weeks": 38
+    },
+    {
+      "fixtures": 380,
+      "models": {
+        "last_five": {
+          "bias": -0.019,
+          "mae": 1.304,
+          "rmse": 2.366
+        },
+        "season_mean": {
+          "bias": 0.007,
+          "mae": 1.342,
+          "rmse": 2.318
+        }
+      },
+      "rows": 22467,
+      "sample": 18577,
+      "season": "2017-18",
+      "weeks": 38
+    },
+    {
+      "fixtures": 380,
+      "models": {
+        "last_five": {
+          "bias": -0.007,
+          "mae": 1.359,
+          "rmse": 2.434
+        },
+        "season_mean": {
+          "bias": -0.018,
+          "mae": 1.361,
+          "rmse": 2.352
+        }
+      },
+      "rows": 21790,
+      "sample": 18053,
+      "season": "2018-19",
+      "weeks": 38
+    },
+    {
+      "fixtures": 380,
+      "models": {
+        "last_five": {
+          "bias": 0.004,
+          "mae": 1.274,
+          "rmse": 2.32
+        },
+        "season_mean": {
+          "bias": 0.002,
+          "mae": 1.301,
+          "rmse": 2.262
+        }
+      },
+      "rows": 22501,
+      "sample": 19014,
+      "season": "2019-20",
+      "weeks": 38
+    },
+    {
+      "fixtures": 380,
+      "models": {
+        "last_five": {
+          "bias": -0.001,
+          "mae": 1.278,
+          "rmse": 2.395
+        },
+        "season_mean": {
+          "bias": -0.019,
+          "mae": 1.29,
+          "rmse": 2.342
+        }
+      },
+      "rows": 24365,
+      "sample": 19372,
+      "season": "2020-21",
+      "weeks": 38
+    },
+    {
+      "fixtures": 380,
+      "models": {
+        "last_five": {
+          "bias": -0.011,
+          "mae": 1.29,
+          "rmse": 2.465
+        },
+        "season_mean": {
+          "bias": -0.054,
+          "mae": 1.291,
+          "rmse": 2.395
+        }
+      },
+      "rows": 25447,
+      "sample": 19567,
+      "season": "2021-22",
+      "weeks": 38
+    },
+    {
+      "fixtures": 380,
+      "models": {
+        "last_five": {
+          "bias": 0.001,
+          "mae": 1.172,
+          "rmse": 2.249
+        },
+        "season_mean": {
+          "bias": -0.003,
+          "mae": 1.178,
+          "rmse": 2.186
+        }
+      },
+      "rows": 26505,
+      "sample": 21114,
+      "season": "2022-23",
+      "weeks": 37
+    },
+    {
+      "fixtures": 380,
+      "models": {
+        "last_five": {
+          "bias": -0.011,
+          "mae": 1.039,
+          "rmse": 2.149
+        },
+        "season_mean": {
+          "bias": -0.018,
+          "mae": 1.054,
+          "rmse": 2.104
+        }
+      },
+      "rows": 29725,
+      "sample": 24442,
+      "season": "2023-24",
+      "weeks": 38
+    },
+    {
+      "fixtures": 380,
+      "models": {
+        "last_five": {
+          "bias": -0.001,
+          "mae": 1.07,
+          "rmse": 2.123
+        },
+        "season_mean": {
+          "bias": -0.006,
+          "mae": 1.082,
+          "rmse": 2.06
+        }
+      },
+      "rows": 27283,
+      "sample": 23012,
+      "season": "2024-25",
+      "weeks": 38
+    },
+    {
+      "fixtures": 380,
+      "models": {
+        "last_five": {
+          "bias": 0.006,
+          "mae": 1.057,
+          "rmse": 2.125
+        },
+        "season_mean": {
+          "bias": 0.023,
+          "mae": 1.071,
+          "rmse": 2.063
+        }
+      },
+      "rows": 29747,
+      "sample": 25157,
+      "season": "2025-26",
+      "weeks": 38
+    }
+  ]
+}
